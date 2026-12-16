@@ -700,3 +700,96 @@ class AuditLogOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+# ---------------------------------------------------------------------------
+# Reportes gerenciales (Fase 13): solo lectura, estado derivado del motor.
+# El dinero viaja como string en el contrato JSON.
+# ---------------------------------------------------------------------------
+
+class PortfolioLoanRowOut(BaseModel):
+    """Una fila de cartera viva por préstamo activo."""
+    loan_id: str
+    client_id: str
+    client_name: str
+    product_name: str
+    principal: str
+    total_paid: str
+    current_balance: str
+    unpaid_interest: str
+    unpaid_principal: str
+    overdue_lines: int
+    max_days_overdue: int
+    status: str
+
+
+class PortfolioTotalsOut(BaseModel):
+    loans: int
+    principal: str
+    total_paid: str
+    current_balance: str
+    overdue_lines: int
+    max_days_overdue: int
+
+
+class PortfolioReportOut(BaseModel):
+    rows: List[PortfolioLoanRowOut]
+    totals: PortfolioTotalsOut
+
+
+class AgingBucketOut(BaseModel):
+    bucket: str
+    amount: str
+    lines: int
+    loans: int
+
+
+class AgingLoanRowOut(BaseModel):
+    loan_id: str
+    client_name: str
+    overdue_amount: str
+    max_days_overdue: int
+
+
+class AgingReportOut(BaseModel):
+    as_of: date
+    buckets: List[AgingBucketOut]
+    total_overdue: str
+    loans_overdue: int
+    rows: List[AgingLoanRowOut]
+
+
+class MonthlyFlowRowOut(BaseModel):
+    month: str
+    disbursed: str
+    collected: str
+
+
+class MonthlyFlowOut(BaseModel):
+    rows: List[MonthlyFlowRowOut]
+    total_disbursed: str
+    total_collected: str
+
+
+class IncomeStatementRowOut(BaseModel):
+    code: str
+    name: str
+    type: str
+    amount: str
+
+
+class IncomeStatementOut(BaseModel):
+    rows: List[IncomeStatementRowOut]
+    total_income: str
+    total_expense: str
+    net_income: str
+
+
+class CashPositionOut(BaseModel):
+    cash: str
+    receivables: str
+    late_fees_receivable: str
+    overpayments_liability: str
+    outstanding_balance: str
+    overdue_amount: str
+    net_position: str

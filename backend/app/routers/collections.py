@@ -17,30 +17,18 @@ from sqlalchemy.orm import Session
 from app import deps, models, schemas
 from app.db import get_db
 from app.models import utcnow
-from app.engine import PaymentEvent, apply_payment, build_schedule, terms_from_dict
 from app.rbac import Permission
+from app.services.reports import rebuild_view
 
 router = APIRouter(prefix="/api", tags=["collections"])
 
 
 def _rebuild_view(db: Session, loan: models.Loan):
-    """Reconstruye la tabla de amortización y aplica los pagos registrados."""
-    terms = terms_from_dict(loan.terms_snapshot)
-    sched = build_schedule(terms)
-    payments = db.scalars(
-        select(models.LoanPayment)
-        .where(models.LoanPayment.loan_id == loan.id)
-        .order_by(models.LoanPayment.payment_date, models.LoanPayment.id)
-    ).all()
-    events = [
-        PaymentEvent(
-            amount=p.amount,
-            payment_date=p.payment_date,
-            is_extraordinary=bool(p.is_extraordinary),
-        )
-        for p in payments
-    ]
-    return apply_payment(sched, events)
+    """Reconstruye la tabla de amortización y aplica los pagos registrados.
+
+    Delega en el helper compartido ``app.services.reports.rebuild_view``.
+    """
+    return rebuild_view(db, loan)
 
 
 def _delinquent_rows(db: Session, user: models.User) -> list[dict]:

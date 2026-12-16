@@ -18,7 +18,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 10. Contratos PDF | ✅ Completada (generación server-side con reportlab, desde snapshot firmado) |
 | 11. Contabilidad doble partida | ✅ Completada (libro cuadrado, asientos automáticos de desembolso/cobro, manual, balance de comprobación) |
 | 12. Inversionistas | ✅ Completada (aportes con usuario o externo, retiro unidireccional, rendimiento estimado por prorrata) |
-| 13. Reportes | ⏳ Siguiente |
+| 13. Reportes | ✅ Completada (portfolio, aging, monthly-flow, income-statement, cash-position; solo lectura) |
 | 14. Notificaciones | ⏳ Pendiente |
 | 15. PWA | ⏳ Pendiente |
 | 16. Superadmin | 🔶 Base (registro de empresas, bootstrap, gestión de empresas y consulta global de auditoría vía Fase 17); pendiente hardening final |
@@ -98,6 +98,19 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Endpoints: POST/GET `/api/investments`, GET `/api/investments/summary`, GET `/api/investments/{id}`, POST `/api/investments/{id}/withdraw`. Auditoría `investment.created` / `investment.withdrawn`.
 - 9 tests (aporte con usuario, externo, sin identidad 422, monto ≤ 0 422, usuario inexistente 404, ciclo de retiro, prorrata 3:1 del resumen, rol investor solo lo suyo, aislamiento entre empresas).
 
+### Reportes gerenciales (Fase 13)
+- **Principio: los reportes son solo lectura, sin auditoría y sin persistencia.** Todo se deriva en tiempo de lectura del estado vivo del motor (snapshot `terms_snapshot` + pagos) y del libro contable (Fase 11). Ningún reporte duplica cálculos financieros: reutiliza `app/engine/service.py`.
+- Servicio compartido `app/services/reports.py`: `rebuild_view(db, loan, as_of=None)` — los DOS `_rebuild_view` duplicados (routers/loans.py y collections.py) ahora delegan en él (refactor deduplicación).
+- **5 endpoints GET bajo RBAC `report_read`** (company_admin, manager, credit_officer, accountant, auditor; cashier/collector → 403):
+  - `GET /api/reports/portfolio`: cartera viva por préstamo **activo** (excluye pending y paid_off) + totales agregados. Dinero como string.
+  - `GET /api/reports/aging`: buckets 1-30/31-60/61-90/90+ según días REALES `(as_of − due_date)`; acepta Query `as_of` (default `date.today()`). Solo cuenta líneas no pagadas con días > 0; amount = interés no pagado + capital no pagado.
+  - `GET /api/reports/monthly-flow`: desembolsos por mes de `approved_at` vs cobros por mes de `payment_date`, clave "YYYY-MM" en orden cronológico. NO acepta `as_of`.
+  - `GET /api/reports/income-statement`: desde `ledger.trial_balance` filtrando type income/expense; totales ingresos/gastos/neto. NO acepta `as_of`.
+  - `GET /api/reports/cash-position`: caja/CxC/mora/sobrepagos desde el libro (1100/1200/1300/2100/4100/4200) + saldo de cartera vivo del motor; acepta Query `as_of` (para la mora derivada).
+- Decisión de diseño: el estado "vencido" del portfolio se deriva con `as_of=None` (patrón documentado: todas las líneas impagas cuentan como vencidas con días 0) porque el portfolio es fotografía del día presente; para días reales existe el endpoint de aging con `as_of` explícito.
+- Dinero Decimal→string en esquemas vía helper `_strmoney` (Pydantic v2 NO coerciona Decimal→str; los campos `str` de salida requieren conversión explícita).
+- 15 tests (`test_reports_phase13.py`): portfolio con totales exactos y pago que reduce saldo; exclusión de pending/paid_off; aging determinista con `as_of` explícito (buckets 1-30:0/31-60:1/61-90:1/90+:2 para plan francés inicio 2026-01-01, as_of 2026-06-01; antes del primer vencimiento todo 0; pago reduce buckets); monthly-flow cronológico con desembolso en mes actual; income-statement 0.00 sin cobros → 1000.00 tras cuota 1; cash-position cruza libro+motor (caja −91115.12, CxC 92115.12, neto 1000.00); RBAC 403 cashier/collector + manager 200; aislamiento cross-company en los 5; 401 sin token; lecturas NO generan auditoría.
+
 ### Auth / Seguridad (Fase 2)
 - JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
@@ -132,9 +145,10 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 12. Estado del archivo temporal `tests/test_dbg.py`: eliminado.
 13. Fase 17: orden de middlewares invertido respecto a la suposición inicial — Starlette `insert(0)` cada middleware en la pila, así que el DEFINIDO ÚLTIMO es la capa MÁS EXTERIOR. `security_headers_middleware` debe definirse después de `rate_limit_middleware` para que los headers cubran las respuestas 429 (falló el test hasta corregirlo).
 14. Fase 17: `test_audit_log_immutable_orm_guard` depende de la fixture `client` (es la que crea las tablas vía startup); sin ella la BD no tiene la tabla `audit_logs`.
+15. Fase 13: aserción de `overdue_amount` en cash-position corregida (con la cuota 1 pagada, al 2026-06-01 hay 3 líneas vencidas = 26654.64, no 4). El scratch `tests/test_debug_phase13.py` fue integrado en `tests/test_reports_phase13.py` y eliminado.
 
 ## Entorno
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 144 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, seguridad Fase 17: 12).
+- **Estado actual: 159 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12).

@@ -15,15 +15,12 @@ from app import deps, models, schemas
 from app.db import get_db
 from app.models import utcnow
 from app.engine import (
-    PaymentEvent,
-    apply_payment,
-    build_schedule,
     early_settlement,
     recalculate_after_payment,
-    terms_from_dict,
     terms_to_dict,
 )
 from app.rbac import Permission
+from app.services.reports import rebuild_view
 
 router = APIRouter(prefix="/api", tags=["loans"])
 
@@ -56,25 +53,10 @@ def _get_client(db: Session, user: models.User, client_id: str) -> models.Client
 def _rebuild_view(db: Session, loan: models.Loan):
     """Reconstruye la tabla de amortización y aplica los pagos registrados.
 
-    Fuente única de verdad: terms_snapshot (condiciones firmadas) + filas
-    loan_payments. Devuelve el LoanView del motor.
+    Delega en el helper compartido ``app.services.reports.rebuild_view``
+    (fuente única de verdad: terms_snapshot + loan_payments).
     """
-    terms = terms_from_dict(loan.terms_snapshot)
-    sched = build_schedule(terms)
-    payments = db.scalars(
-        select(models.LoanPayment)
-        .where(models.LoanPayment.loan_id == loan.id)
-        .order_by(models.LoanPayment.payment_date, models.LoanPayment.id)
-    ).all()
-    events = [
-        PaymentEvent(
-            amount=p.amount,
-            payment_date=p.payment_date,
-            is_extraordinary=bool(p.is_extraordinary),
-        )
-        for p in payments
-    ]
-    return apply_payment(sched, events)
+    return rebuild_view(db, loan)
 
 
 @router.post("/loans", response_model=schemas.LoanOut,
