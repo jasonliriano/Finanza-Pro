@@ -182,6 +182,41 @@ class LoanPayment(Base):
     created_at = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class CollectionCase(Base):
+    """Caso de cobranza sobre un préstamo en mora.
+
+    La mora se deriva del motor (estado vivo), no se persiste; el caso es
+    la unidad de trabajo del cobrador: asignación, prioridad, seguimiento
+    y resolución. Un préstamo puede tener como máximo UN caso abierto.
+    """
+
+    __tablename__ = "collection_cases"
+    __table_args__ = (Index("ix_cases_company", "company_id"),
+                      Index("ix_cases_loan", "loan_id"),
+                      Index("ix_cases_status", "status"))
+
+    id = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        index=True, nullable=False)
+    loan_id = mapped_column(
+        String(32), ForeignKey("loans.id", ondelete="CASCADE"),
+        index=True, nullable=False)
+    client_id = mapped_column(
+        String(32), ForeignKey("clients.id", ondelete="RESTRICT"),
+        index=True, nullable=False)
+    assigned_to = mapped_column(String(32), nullable=True)
+    status = mapped_column(String(32), nullable=False, default="open")
+    priority = mapped_column(String(16), nullable=False, default="normal")
+    notes = mapped_column(Text, nullable=True)
+    promise_to_pay_date = mapped_column(Date, nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at = mapped_column(DateTime(timezone=True), default=utcnow,
+                               onupdate=utcnow)
+    resolved_at = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by = mapped_column(String(32), nullable=True)
+
+
 class AuditLog(Base):
     """Registro inmutable de auditoría. Solo INSERT (ver SECURITY.md)."""
     __tablename__ = "audit_logs"

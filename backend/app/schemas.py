@@ -323,3 +323,73 @@ class SettlementOut(BaseModel):
     late_fees: str
     total_payoff: str
     as_of: date | None
+
+
+# --- Cobranzas (Fase 7) ---
+
+
+class DelinquentLoanOut(BaseModel):
+    """Préstamo en mora derivado del motor (no se persiste)."""
+
+    loan_id: str
+    client_id: str
+    client_name: str
+    product_name: str
+    overdue_amount: str
+    max_days_overdue: int
+    overdue_lines: int
+    current_balance: str
+    open_case_id: str | None = None
+
+
+class CollectionsSummaryOut(BaseModel):
+    """Resumen de mora de la cartera (derivado, en tiempo de lectura)."""
+
+    delinquent_loans: int
+    total_overdue_amount: str
+    max_days_overdue: int
+    open_cases: int
+
+
+class CollectionCaseCreate(BaseModel):
+    loan_id: str = Field(min_length=1, max_length=32)
+    assigned_to: str | None = Field(default=None, max_length=32)
+    priority: str = Field(default="normal",
+                          pattern="^(low|normal|high|critical)$")
+    notes: str | None = Field(default=None, max_length=2000)
+    promise_to_pay_date: date | None = None
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _empty_notes_to_none(cls, v: object):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class CollectionCaseUpdate(BaseModel):
+    assigned_to: str | None = Field(default=None, max_length=32)
+    priority: str | None = Field(default=None,
+                                 pattern="^(low|normal|high|critical)$")
+    notes: str | None = Field(default=None, max_length=2000)
+    promise_to_pay_date: date | None = None
+    status: str | None = Field(default=None,
+                               pattern="^(open|resolved|closed)$")
+
+
+class CollectionCaseOut(BaseModel):
+    id: str
+    company_id: str
+    loan_id: str
+    client_id: str
+    assigned_to: str | None
+    status: str
+    priority: str
+    notes: str | None
+    promise_to_pay_date: date | None
+    created_at: datetime
+    updated_at: datetime
+    resolved_at: datetime | None
+    resolved_by: str | None
+
+    model_config = {"from_attributes": True}

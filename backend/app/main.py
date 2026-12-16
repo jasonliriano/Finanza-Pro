@@ -65,13 +65,14 @@ def create_app() -> FastAPI:
         Base.metadata.create_all(engine)
         _seed_superadmin()
 
-    from app.routers import auth, clients, loans, users
+    from app.routers import auth, clients, collections, loans, users
 
     app.include_router(auth.router)
     app.include_router(users.router)
     app.include_router(users.super_router)
     app.include_router(clients.router)
     app.include_router(loans.router)
+    app.include_router(collections.router)
 
     @app.get("/api/health")
     def health() -> dict:
