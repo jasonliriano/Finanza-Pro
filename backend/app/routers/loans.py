@@ -6,7 +6,8 @@ lectura reconstruyendo la tabla con el motor y aplicando los pagos registrados.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import (APIRouter, Depends, HTTPException, Query, Request,
+                     Response, status)
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -287,4 +288,38 @@ def loan_settlement(loan_id: str, request: Request,
         late_fees=str(result["late_fees"]),
         total_payoff=str(result["total_payoff"]),
         as_of=result["as_of"],
+    )
+
+
+@router.get("/loans/{loan_id}/contract.pdf")
+def loan_contract_pdf(loan_id: str, request: Request,
+                      db: Session = Depends(get_db),
+                      user: models.User = Depends(deps.require_permission(
+                          Permission.loan_read))):
+    """Contrato de préstamo en PDF (Fase 10).
+
+    Generado desde el snapshot firmado + tabla teórica del motor; incluye
+    garantías activas y bloque de firmas. RBAC: loan_read.
+    """
+    from app.services.contract_pdf import build_contract_pdf
+
+    loan = _get_loan(db, user, loan_id)
+    company = db.get(models.Company, loan.company_id)
+    collaterals = db.scalars(
+        select(models.Collateral).where(
+            models.Collateral.loan_id == loan.id,
+            models.Collateral.company_id == loan.company_id,
+        )
+    ).all()
+    pdf = build_contract_pdf(company=company, client=loan.client,
+                              loan=loan, collaterals=collaterals)
+    deps.audit(db, user, "loan.contract_generated", entity="loan",
+               entity_id=loan.id,
+               ip_address=request.client.host if request.client else None)
+    db.commit()
+    filename = f"contrato-{loan.id}.pdf"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

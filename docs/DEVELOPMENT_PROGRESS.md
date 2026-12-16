@@ -15,8 +15,8 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 7. Pagos / Cobranzas | ✅ Completada (mora derivada del motor, casos de cobranza) |
 | 8. Solicitudes digitales | ✅ Completada (enlace público por empresa, aprobación crea Cliente+Loan) |
 | 9. Garantías | ✅ Completada (CRUD ligado a préstamo, ciclo de vida active→released/executed) |
-| 10. Contratos PDF | ⏳ Siguiente |
-| 11. Contabilidad doble partida | ⏳ Pendiente |
+| 10. Contratos PDF | ✅ Completada (generación server-side con reportlab, desde snapshot firmado) |
+| 11. Contabilidad doble partida | ⏳ Siguiente |
 | 12. Inversionistas | ⏳ Pendiente |
 | 13. Reportes | ⏳ Pendiente |
 | 14. Notificaciones | ⏳ Pendiente |
@@ -76,6 +76,13 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Solo garantías `active` se editan/eliminan/liberan/ejecutan; transición sobre garantía ya liberada/ejecutada → 409 (trazabilidad inmutable). Eliminación solo de activas; liberadas/ejecutadas quedan como histórico.
 - Cross-company → 404 (mismo patrón `_get_*` que préstamos/cobranzas). Auditoría: `collateral.created/updated/deleted/released/executed`.
 
+### Contratos PDF (Fase 10)
+- Servicio `app/services/contract_pdf.py` con **reportlab** (platypus): contrato de mutuo con partes, condiciones financieras desde `terms_snapshot`, garantías activas, tabla de amortización teórica del motor y bloque de firmas.
+- El contrato es documento CONTRACTUAL, no estado de cuenta: no incluye pagos aplicados ni mora acumulada (se genera desde el snapshot firmado, fuente única de verdad).
+- Endpoint `GET /api/loans/{loan_id}/contract.pdf` (RBAC `loan_read`, cross-company 404); auditoría `loan.contract_generated`.
+- Money formateado con separadores de miles y 2 decimales (`_fmt_money`); tasas con 6 decimales.
+- 5 tests (generación, garantías incluidas, 404 inexistente, aislamiento cross-company, rol auditor con solo lectura).
+
 ### Auth / Seguridad (Fase 2)
 - JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
@@ -103,4 +110,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 109 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, +1 extra de regresión).
+- **Estado actual: 114 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5).
