@@ -1,0 +1,1 @@
+"""FINANZA PRO — backend FastAPI."""

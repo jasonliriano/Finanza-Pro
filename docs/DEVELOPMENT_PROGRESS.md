@@ -1,0 +1,86 @@
+# DEVELOPMENT_PROGRESS — FINANZA PRO
+
+Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño se documenta aquí en el momento en que se toma (requisito de autonomía del proyecto).
+
+## Estado general
+
+| Fase | Estado |
+|---|---|
+| 1. Arquitectura | ✅ Completada |
+| 2. Infra / Auth / Multiempresa | ✅ Completada |
+| 3. Frontend | ⏳ Pendiente (backend priorizado; frontend se construye sobre API estable) |
+| 4. Clientes | ✅ Completada |
+| 5. Motor financiero | ✅ Completada (43/43 tests de motor) |
+| 6. Préstamos | ✅ Completada (ciclo de vida, pagos, reestructuración, liquidación) |
+| 7. Pagos / Cobranzas | ⏳ Siguiente |
+| 8. Solicitudes digitales | ⏳ Pendiente |
+| 9. Garantías | ⏳ Pendiente |
+| 10. Contratos PDF | ⏳ Pendiente |
+| 11. Contabilidad doble partida | ⏳ Pendiente |
+| 12. Inversionistas | ⏳ Pendiente |
+| 13. Reportes | ⏳ Pendiente |
+| 14. Notificaciones | ⏳ Pendiente |
+| 15. PWA | ⏳ Pendiente |
+| 16. Superadmin | ✅ Base (registro de empresas, superadmin bootstrap) |
+| 17. Seguridad / Auditoría | 🔶 Parcial (bcrypt, JWT+refresh, 2FA, lockout, auditoría inmutable; falta rate limiting fino por endpoint y hardening final) |
+| 18. Pruebas integrales | ⏳ Pendiente |
+
+## Decisiones de diseño
+
+### General
+- **Monorepo**: `backend/` (Python/FastAPI/SQLAlchemy) + `frontend/` (React/TS/Vite/Tailwind) + `docs/`.
+- **Dinero siempre `Decimal`**: nunca float. `app/engine/decimal_utils.py` expone `D()`, `money()`, `quantize_money()`, `rate_dec()`. `WORKING_PREC=28`. Cuantización HALF_UP por defecto a 2 decimales para importes.
+- **SQLAlchemy 2.x**: PK `String(32)` con `default=new_id` (hex uuid4); `company_id` FK con `ondelete="CASCADE"` e indexado; `Enum(..., native_enum=False)`; `DateTime(timezone=True)` con `default=utcnow` (helper en `app/models.py`).
+- **SQLite en desarrollo, PostgreSQL en producción**: `settings.database_url` vía `FP_DATABASE_URL`; docker-compose preparado para Postgres+Redis+S3 (Docker no disponible en este entorno; el esquema es portable).
+- **Estado vivo de préstamos no se persiste**: se deriva en tiempo de lectura desde el motor (patrón `snapshot inmutable → estado derivado`). `terms_snapshot` es la fuente única de verdad de condiciones.
+- **APIs**: FastAPI con dependencias `get_current_user`, `require_permission`, `ensure_company` (`app/deps.py`). POST devuelve 201; duplicado → 409; cross-company → 404 (no filtrar existencia).
+- **Auditoría**: `deps.audit(db, user, "entidad.accion", entity=..., entity_id=..., detail=..., ip_address=...)` tras cada mutación. Inmutable por diseño (append-only, sin UPDATE/DELETE expuestos).
+
+### Motor financiero (`app/engine/`)
+- Independiente de FastAPI/SQLAlchemy: solo `Decimal` y fechas Python. Reutilizable desde API y CLI.
+- **Fechas**: `LoanTerms.start_date` es el período 0 (desembolso); la cuota 1 vence `start_date + 1 período`. `terms_from_dict` acepta snapshots antiguos con clave `first_payment_date` (fallback a `start_date`).
+- **Método francés**: `_french_payment` calcula `P·i·(1+i)ⁿ/((1+i)ⁿ−1)` con `pow_dec` a precisión de trabajo; última cuota ajusta capital al saldo restante. **Caso de referencia verificado**: P=100000, 1% mensual, n=12 → pmt exacto 8884.878867… → **8884.88 HALF_UP**. (El checkpoint anterior afirmaba 8884.87; se verificó con `decimal` a prec=50 que la referencia clásica correcta es 8884.88. El test que esperaba 8884.87 era el equivocado; se corrigió el test.)
+- **Método alemán**: capital repartido por resto mayoritario en centavos enteros (`divmod(total_cents, n_amort)`); sin ajuste de última cuota.
+- **Conversión de tasa**: NOMINAL (`rate/ppy`), con guard para `r_annual == 0` en `schedule.py`.
+- **Mora**: gracia en días (`días efectivos = max(0, days_late − grace_days)`); fee proporcional `amount × (daily_rate_pct/100) × días efectivos`. Gate de flat_fee corregido en `mora.py:45`.
+- **Pagos**: `apply_payment(sched, payments, as_of=None)` devuelve `LoanView`; orden por fecha estable; cada pago recorre TODAS las líneas imputando interés primero y luego capital; excedente fluye a la siguiente línea; sobrepago queda como crédito no aplicado (`sched._unapplied_credit`). El router fija SIEMPRE `payment_date` en cada `PaymentEvent` (None provoca TypeError en sorted).
+- **`LineStatus`** es `Enum` puro (PENDING/PAID/OVERDUE/PARTIAL) definido en `types.py`; `_line_state` compara por identidad (`is`).
+- **`as_of=None`**: todas las líneas impagas cuentan como `overdue_amount > 0` con `max_days_overdue == 0`, status OVERDUE.
+- **`terms_from_dict(terms_to_dict(t)) == t`** (roundtrip exacto); `LoanTerms.__post_init__` lanza `ValueError` para `installments < 1`, `grace_periods >= installments`, `start_date=None`; convierte strings→enums (incluido `round_strategy`).
+- **`build_schedule` lanza `ValueError` para `method == CUSTOM`**; `build_custom_schedule` exige exactamente `installments` importes y cierra el saldo final a 0.
+
+### Préstamos (Fase 6)
+- Modelos `Loan` (con property `terms` → `terms_snapshot`) y `LoanPayment`.
+- Endpoints: POST/GET/PATCH loans, approve (doble aprobación → 409), restructure, payments, status, settlement.
+- **Reestructuración**: reemplaza `terms_snapshot` por la tabla recalculada (`recalculate_after_payment`); histórico de pagos se conserva; sobrepagos quedan como crédito no aplicado; solo préstamos `active`; cartera liquidada → 409.
+- **Liquidación anticipada**: `early_settlement(sched, as_of=...)` → dict `{capital_balance, interest_pending, late_fees, total_payoff, as_of, lines}`; endpoint usa `_rebuild_view` (con pagos).
+- RBAC: `manager` loan_read/write/approve/restructure + payment_register/collection_manage/accounting_read/investor_read/report_read; `credit_officer` loan_read/write + payment_register (SIN approve/restructure); `cashier`/`collector` solo loan_read + payment_register (collector además collection_manage); `accountant` loan_read + accounting_read/write + report_read.
+
+### Auth / Seguridad (Fase 2)
+- JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
+- `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
+- Matriz `ROLE_PERMISSIONS` inmutable por deploy.
+
+### Frontend / UI
+- Paleta fija: #10243A, #2563EB, #10B981, #F5F7FA, #FFFFFF, #1E293B, #64748B, #DC2626. Temas claro/oscuro. Iconos SVG (nunca emojis).
+- Dinero y tasas viajan como string JSON con patrón `^\d+(\.\d{1,6})?$` — nunca float en la API.
+
+## Correcciones realizadas
+1. `LineStatus` convertido a `Enum` puro en `types.py` (estados por identidad).
+2. `mora.py:45` gate de flat_fee corregido.
+3. Método alemán: resto mayoritario en centavos enteros (sin deriva de redondeo).
+4. `LoanTerms.__post_init__`: coerción de strings→enums (incluido `round_strategy`).
+5. `PaymentOut.amount`: validator `mode="before"` Decimal→str.
+6. Test `test_partial_payment_leaves_lines_partially_paid`: pago 1000 → 1500.
+7. Test `test_payment_flow_lifecycle`: referencia de cuota francesa corregida de 8884.87 → 8884.88 (verificado con prec=50 que 8884.878867… redondea a 8884.88 HALF_UP; el valor 8884.87 era truncamiento, no redondeo).
+8. Tests de email usan `@example.com` (email-validator rechaza dominios reservados como `test.local`).
+9. `product_name` exige `min_length=2` en `LoanCreate`; tests usan "XP".
+10. Router de préstamos fija `payment_date` en cada `PaymentEvent`.
+11. Settlement endpoint usa `_rebuild_view` para incluir pagos.
+12. Estado del archivo temporal `tests/test_dbg.py`: eliminado.
+
+## Entorno
+- Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
+- Node 22.22.1 (frontend pendiente).
+- Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
+- **Estado actual: 77 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10 — con suite completa de préstamos).

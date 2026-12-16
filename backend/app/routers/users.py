@@ -1,0 +1,112 @@
+"""Gestión de usuarios por empresa (company_admin) y panel superadmin."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import models, schemas
+from app.db import get_db
+from app.deps import audit, get_current_user, require_permission
+from app.rbac import Permission
+from app.security import hash_password
+
+router = APIRouter(prefix="/api", tags=["users"])
+
+
+@router.get("/users", response_model=list[schemas.UserOut])
+def list_users(db: Session = Depends(get_db),
+               user: models.User = Depends(require_permission(Permission.user_manage))):
+    cid = user.company_id
+    stmt = select(models.User).where(models.User.company_id == cid)
+    return [schemas.UserOut.model_validate(u) for u in db.scalars(stmt)]
+
+
+@router.post("/users", response_model=schemas.UserOut, status_code=status.HTTP_201_CREATED)
+def create_user(body: schemas.UserCreate, request: Request,
+                db: Session = Depends(get_db),
+                user: models.User = Depends(require_permission(Permission.user_manage))):
+    cid = user.company_id
+    email = str(body.email).lower()
+    if db.scalar(select(models.User).where(models.User.email == email)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email ya registrado")
+    new = models.User(company_id=cid, email=email,
+                      password_hash=hash_password(body.password),
+                      full_name=body.full_name.strip(),
+                      role=models.UserRole(body.role))
+    db.add(new)
+    db.flush()
+    audit(db, user, "user.created", entity="user", entity_id=new.id,
+          detail=body.role, ip_address=request.client.host if request.client else None)
+    return schemas.UserOut.model_validate(new)
+
+
+@router.patch("/users/{user_id}", response_model=schemas.UserOut)
+def update_user(user_id: str, active: bool | None = None, role: str | None = None,
+                db: Session = Depends(get_db),
+                user: models.User = Depends(require_permission(Permission.user_manage))):
+    target = db.get(models.User, user_id)
+    if target is None or target.company_id != user.company_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
+    if active is not None:
+        target.is_active = active
+    if role is not None:
+        try:
+            new_role = models.UserRole(role)
+        except ValueError:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Rol inválido")
+        # No se puede degradar el último company_admin activo.
+        if new_role != models.UserRole.company_admin:
+            admins = db.scalars(select(models.User).where(
+                models.User.company_id == user.company_id,
+                models.User.role == models.UserRole.company_admin,
+                models.User.is_active.is_(True),
+                models.User.id != user_id)).all()
+            if not admins:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                    "Debe existir al menos un company_admin activo")
+        target.role = new_role
+    audit(db, user, "user.updated", entity="user", entity_id=user_id,
+          detail=f"active={active} role={role}")
+    return schemas.UserOut.model_validate(target)
+
+
+# ---------------------------------------------------------------- superadmin
+
+super_router = APIRouter(prefix="/api/superadmin", tags=["superadmin"])
+
+
+def _require_superadmin(user: models.User = Depends(get_current_user)) -> models.User:
+    if user.role != models.UserRole.superadmin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo superadmin")
+    return user
+
+
+@super_router.get("/companies", response_model=list[schemas.CompanyOut])
+def list_companies(db: Session = Depends(get_db),
+                   _=Depends(_require_superadmin)):
+    return [schemas.CompanyOut.model_validate(c) for c in db.scalars(select(models.Company))]
+
+
+@super_router.post("/companies", response_model=schemas.CompanyOut,
+                   status_code=status.HTTP_201_CREATED)
+def create_company(body: schemas.CompanyCreate, request: Request,
+                   db: Session = Depends(get_db),
+                   _=Depends(_require_superadmin)):
+    """El superadmin crea empresas con su admin inicial."""
+    email = str(body.admin_email).lower()
+    if db.scalar(select(models.User).where(models.User.email == email)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email ya registrado")
+    company = models.Company(name=body.name.strip(), rnc=body.rnc, currency=body.currency)
+    db.add(company)
+    db.flush()
+    admin = models.User(company_id=company.id, email=email,
+                        password_hash=hash_password(body.admin_password),
+                        full_name=body.admin_full_name.strip(),
+                        role=models.UserRole.company_admin)
+    db.add(admin)
+    db.flush()
+    audit(db, None, "superadmin.company_created", entity="company",
+          entity_id=company.id, detail=body.name,
+          ip_address=request.client.host if request.client else None)
+    return schemas.CompanyOut.model_validate(company)

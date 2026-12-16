@@ -1,0 +1,325 @@
+"""Esquemas Pydantic v2 de auth, usuarios, clientes y préstamos."""
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import List, Optional
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+class CompanyCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+    rnc: str | None = Field(default=None, max_length=20)
+    currency: str = Field(default="DOP", pattern="^[A-Z]{3}$")
+    admin_email: EmailStr
+    admin_password: str = Field(min_length=8, max_length=128)
+    admin_full_name: str = Field(min_length=2, max_length=200)
+
+
+class CompanyOut(BaseModel):
+    id: str
+    name: str
+    rnc: str | None
+    currency: str
+    status: str
+
+    model_config = {"from_attributes": True}
+
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=2, max_length=200)
+    role: str
+
+    @field_validator("role")
+    @classmethod
+    def _valid_role(cls, v: str) -> str:
+        from app.models import UserRole
+        allowed = {r.value for r in UserRole} - {"superadmin"}
+        if v not in allowed:
+            raise ValueError("rol no permitido")
+        return v
+
+
+class UserOut(BaseModel):
+    id: str
+    company_id: str | None
+    email: str
+    full_name: str
+    role: str
+    is_active: bool
+    totp_enabled: bool
+
+    model_config = {"from_attributes": True}
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    refresh_token: str | None = None
+    token_type: str = "bearer"
+    requires_2fa: bool = False
+    user: UserOut | None = None
+
+
+class TwoFactorRequest(BaseModel):
+    email: EmailStr
+    password: str
+    totp_code: str = Field(min_length=6, max_length=6)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class TwoFactorEnableStart(BaseModel):
+    password: str
+
+
+class TwoFactorEnableConfirm(BaseModel):
+    password: str
+    totp_code: str = Field(min_length=6, max_length=6)
+
+
+class TwoFactorSetup(BaseModel):
+    secret: str
+    provisioning_uri: str
+
+
+class ClientCreate(BaseModel):
+    document_type: str = Field(pattern="^(cedula|rnc)$")
+    document_number: str = Field(min_length=1, max_length=40)
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=30)
+
+    @field_validator("first_name", "last_name", "name", mode="before")
+    @classmethod
+    def _empty_to_none(cls, v: object):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class ClientUpdate(BaseModel):
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=30)
+
+
+class ClientOut(BaseModel):
+    id: str
+    company_id: str
+    document_type: str
+    document_number: str
+    first_name: str | None
+    last_name: str | None
+    name: str | None
+    full_name: str
+    phone: str | None
+    active: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# ---------------------------------------------------------------------------
+# Préstamos
+# ---------------------------------------------------------------------------
+
+# Patrón para importes/tasas decimales en string (nunca float).
+_DECIMAL_RE = r"^\d+(\.\d{1,6})?$"
+
+
+class LoanTermsIn(BaseModel):
+    """Condiciones financieras de un préstamo nuevo. El dinero y las tasas
+    viajan como string decimal; el motor los coerce a Decimal."""
+
+    principal: str = Field(pattern=_DECIMAL_RE)
+    annual_rate_pct: str = Field(pattern=_DECIMAL_RE)
+    interest_type: str = Field(
+        pattern="^(flat_init|outstanding|simple_init|compound)$")
+    rate_basis: str = Field(pattern="^(annual|periodic|flat_annual)$")
+    periodicity: str = Field(
+        pattern="^(daily|weekly|biweekly|monthly|quarterly|semiannual|annual)$")
+    method: str = Field(
+        pattern="^(french|german|flat_interest_at_maturity|bullet|custom)$")
+    installments: int = Field(ge=1, le=1200)
+    start_date: date
+    grace_periods: int = Field(default=0, ge=0)
+    grace_days: int = Field(default=0, ge=0)
+    late_fee_daily_rate_pct: str = Field(default="0", pattern=_DECIMAL_RE)
+    round_strategy: str = Field(
+        default="half_up", pattern="^(half_up|half_even|down|up)$")
+
+    def to_engine_terms(self):
+        """Convierte a LoanTerms del motor (validación estricta allí)."""
+        from app.engine import LoanTerms
+        return LoanTerms(
+            principal=Decimal(self.principal),
+            annual_rate_pct=Decimal(self.annual_rate_pct),
+            interest_type=self.interest_type,
+            rate_basis=self.rate_basis,
+            periodicity=self.periodicity,
+            method=self.method,
+            installments=self.installments,
+            start_date=self.start_date,
+            grace_periods=self.grace_periods,
+            grace_days=self.grace_days,
+            late_fee_daily_rate_pct=Decimal(self.late_fee_daily_rate_pct),
+            round_strategy=self.round_strategy,
+        )
+
+
+class LoanCreate(BaseModel):
+    client_id: str = Field(min_length=1, max_length=32)
+    product_name: str = Field(min_length=2, max_length=200)
+    terms: LoanTermsIn
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _empty_notes_to_none(cls, v: object):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class LoanUpdate(BaseModel):
+    """Actualización permitida de metadatos (las condiciones son snapshot
+    inmutable; reestructurar es otra operación)."""
+
+    product_name: str | None = Field(default=None, min_length=2, max_length=200)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class LoanOut(BaseModel):
+    id: str
+    company_id: str
+    client_id: str
+    product_name: str
+    status: str
+    terms: dict
+    notes: str | None
+    created_at: datetime
+    approved_at: datetime | None
+    approved_by: str | None
+    closed_at: datetime | None
+
+    model_config = {"from_attributes": True}
+
+
+class ScheduleLineOut(BaseModel):
+    number: int
+    due_date: date
+    beginning_balance: str
+    interest: str
+    principal: str
+    total_payment: str
+    ending_balance: str
+    status: str
+    unpaid_interest: str
+    unpaid_principal: str
+    overdue_amount: str
+
+    @classmethod
+    def from_engine_line(cls, line) -> "ScheduleLineOut":
+        return cls(
+            number=line.number,
+            due_date=line.due_date,
+            beginning_balance=str(line.beginning_balance),
+            interest=str(line.interest),
+            principal=str(line.principal),
+            total_payment=str(line.total_payment),
+            ending_balance=str(line.ending_balance),
+            status=line.status.value if hasattr(line.status, "value") else str(line.status),
+            unpaid_interest=str(line.unpaid_interest),
+            unpaid_principal=str(line.unpaid_principal),
+            overdue_amount=str(line.overdue_amount),
+        )
+
+
+class LoanStatusOut(BaseModel):
+    """Estado vivo reconstruido por el motor (no se persiste)."""
+
+    loan_id: str
+    status: str
+    current_balance: str
+    total_paid: str
+    overdue_amount: str
+    max_days_overdue: int
+    unapplied_credit: str
+    paid_lines: int
+    overdue_lines: int
+    unpaid_interest: str
+    unpaid_principal: str
+    lines: List[ScheduleLineOut]
+
+
+class PaymentCreate(BaseModel):
+    amount: str = Field(pattern=_DECIMAL_RE)
+    payment_date: date
+    method: str = Field(default="cash",
+                        pattern="^(cash|transfer|check|card|savings)$")
+    is_extraordinary: bool = False
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _empty_notes_to_none(cls, v: object):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class PaymentOut(BaseModel):
+    id: str
+    loan_id: str
+    company_id: str
+    amount: str
+    payment_date: date
+    method: str
+    is_extraordinary: bool
+    notes: str | None
+    created_at: datetime
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def _amount_to_str(cls, v):
+        # SQLAlchemy Numeric devuelve Decimal; el contrato JSON es string.
+        return str(v)
+
+    model_config = {"from_attributes": True}
+
+
+class RestructureIn(BaseModel):
+    """Estrategia de reestructuración tras un pago grande."""
+
+    strategy: str = Field(pattern="^(reduce_installments|reduce_payment)$")
+
+
+class SettlementOut(BaseModel):
+    capital_balance: str
+    interest_pending: str
+    late_fees: str
+    total_payoff: str
+    as_of: date | None

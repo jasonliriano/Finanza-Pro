@@ -1,0 +1,290 @@
+"""Préstamos: ciclo de vida completo sobre el motor financiero.
+
+Las condiciones financieras son un snapshot inmutable (terms_snapshot JSON);
+el estado vivo (saldo, mora, pagado) NO se persiste: se deriva en tiempo de
+lectura reconstruyendo la tabla con el motor y aplicando los pagos registrados.
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app import deps, models, schemas
+from app.db import get_db
+from app.models import utcnow
+from app.engine import (
+    PaymentEvent,
+    apply_payment,
+    build_schedule,
+    early_settlement,
+    recalculate_after_payment,
+    terms_from_dict,
+    terms_to_dict,
+)
+from app.rbac import Permission
+
+router = APIRouter(prefix="/api", tags=["loans"])
+
+
+def _get_loan(db: Session, user: models.User, loan_id: str) -> models.Loan:
+    """Préstamo de la empresa del usuario; cross-company → 404."""
+    loan = db.scalar(
+        select(models.Loan).where(
+            models.Loan.id == loan_id,
+            models.Loan.company_id == user.company_id,
+        )
+    )
+    if loan is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Préstamo no encontrado")
+    return loan
+
+
+def _get_client(db: Session, user: models.User, client_id: str) -> models.Client:
+    client = db.scalar(
+        select(models.Client).where(
+            models.Client.id == client_id,
+            models.Client.company_id == user.company_id,
+        )
+    )
+    if client is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cliente no encontrado")
+    return client
+
+
+def _rebuild_view(db: Session, loan: models.Loan):
+    """Reconstruye la tabla de amortización y aplica los pagos registrados.
+
+    Fuente única de verdad: terms_snapshot (condiciones firmadas) + filas
+    loan_payments. Devuelve el LoanView del motor.
+    """
+    terms = terms_from_dict(loan.terms_snapshot)
+    sched = build_schedule(terms)
+    payments = db.scalars(
+        select(models.LoanPayment)
+        .where(models.LoanPayment.loan_id == loan.id)
+        .order_by(models.LoanPayment.payment_date, models.LoanPayment.id)
+    ).all()
+    events = [
+        PaymentEvent(
+            amount=p.amount,
+            payment_date=p.payment_date,
+            is_extraordinary=bool(p.is_extraordinary),
+        )
+        for p in payments
+    ]
+    return apply_payment(sched, events)
+
+
+@router.post("/loans", response_model=schemas.LoanOut,
+             status_code=status.HTTP_201_CREATED)
+def create_loan(body: schemas.LoanCreate, request: Request,
+                db: Session = Depends(get_db),
+                user: models.User = Depends(deps.require_permission(
+                    Permission.loan_write))):
+    _get_client(db, user, body.client_id)  # 404 si no es de esta empresa
+    terms = body.terms.to_engine_terms()
+    loan = models.Loan(
+        company_id=user.company_id,
+        client_id=body.client_id,
+        product_name=body.product_name.strip(),
+        status="pending",
+        terms_snapshot=terms_to_dict(terms),
+        notes=body.notes,
+    )
+    db.add(loan)
+    db.flush()
+    deps.audit(db, user, "loan.created", entity="loan", entity_id=loan.id,
+               detail=body.product_name,
+               ip_address=request.client.host if request.client else None)
+    return schemas.LoanOut.model_validate(loan)
+
+
+@router.get("/loans", response_model=list[schemas.LoanOut])
+def list_loans(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(deps.require_permission(Permission.loan_read)),
+    status_filter: str | None = Query(default=None, alias="status"),
+    client_id: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    stmt = select(models.Loan).where(models.Loan.company_id == user.company_id)
+    if status_filter:
+        stmt = stmt.where(models.Loan.status == status_filter)
+    if client_id:
+        stmt = stmt.where(models.Loan.client_id == client_id)
+    if q:
+        stmt = stmt.where(models.Loan.product_name.ilike(f"%{q}%"))
+    stmt = stmt.order_by(models.Loan.created_at.desc()).offset(offset).limit(limit)
+    return [schemas.LoanOut.model_validate(l) for l in db.scalars(stmt)]
+
+
+@router.get("/loans/{loan_id}", response_model=schemas.LoanOut)
+def get_loan(loan_id: str, request: Request, db: Session = Depends(get_db),
+             user: models.User = Depends(deps.require_permission(
+                 Permission.loan_read))):
+    loan = _get_loan(db, user, loan_id)
+    return schemas.LoanOut.model_validate(loan)
+
+
+@router.patch("/loans/{loan_id}", response_model=schemas.LoanOut)
+def update_loan(loan_id: str, body: schemas.LoanUpdate, request: Request,
+                db: Session = Depends(get_db),
+                user: models.User = Depends(deps.require_permission(
+                    Permission.loan_write))):
+    """Solo metadatos; las condiciones son snapshot inmutable."""
+    loan = _get_loan(db, user, loan_id)
+    if loan.status == "paid_off":
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Préstamo liquidado; no admite cambios")
+    if body.product_name is not None:
+        loan.product_name = body.product_name.strip()
+    if body.notes is not None:
+        loan.notes = body.notes
+    db.flush()
+    deps.audit(db, user, "loan.updated", entity="loan", entity_id=loan.id,
+               detail=body.product_name,
+               ip_address=request.client.host if request.client else None)
+    return schemas.LoanOut.model_validate(loan)
+
+
+@router.post("/loans/{loan_id}/approve", response_model=schemas.LoanOut)
+def approve_loan(loan_id: str, request: Request, db: Session = Depends(get_db),
+                 user: models.User = Depends(deps.require_permission(
+                     Permission.loan_approve))):
+    """Aprueba un préstamo pendiente: pasa a activo y sella el aprobador."""
+    loan = _get_loan(db, user, loan_id)
+    if loan.status != "pending":
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Préstamo en estado '{loan.status}'; solo se aprueban pendientes")
+    loan.status = "active"
+    loan.approved_at = utcnow()
+    loan.approved_by = user.id
+    db.flush()
+    deps.audit(db, user, "loan.approved", entity="loan", entity_id=loan.id,
+               ip_address=request.client.host if request.client else None)
+    return schemas.LoanOut.model_validate(loan)
+
+
+@router.post("/loans/{loan_id}/restructure", response_model=schemas.LoanOut)
+def restructure_loan(loan_id: str, body: schemas.RestructureIn,
+                     request: Request, db: Session = Depends(get_db),
+                     user: models.User = Depends(deps.require_permission(
+                         Permission.loan_restructure))):
+    """Reestructuración: recalcula la tabla tras un pago grande / impago.
+
+    Reemplaza el snapshot de condiciones por la tabla recalculada. El
+    histórico de pagos se conserva; el estado vivo se deriva del nuevo
+    snapshot (los sobrepagos quedan como crédito no aplicado en el motor).
+    """
+    loan = _get_loan(db, user, loan_id)
+    if loan.status != "active":
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Solo se reestructuran préstamos activos")
+    view = _rebuild_view(db, loan)
+    new_sched = recalculate_after_payment(view, strategy=body.strategy)
+    if new_sched is None:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "La cartera está liquidada; nada que reestructurar")
+    loan.terms_snapshot = terms_to_dict(new_sched.terms)
+    db.flush()
+    deps.audit(db, user, "loan.restructured", entity="loan",
+               entity_id=loan.id, detail=body.strategy,
+               ip_address=request.client.host if request.client else None)
+    return schemas.LoanOut.model_validate(loan)
+
+
+@router.post("/loans/{loan_id}/payments", response_model=schemas.PaymentOut,
+             status_code=status.HTTP_201_CREATED)
+def register_payment(loan_id: str, body: schemas.PaymentCreate,
+                     request: Request, db: Session = Depends(get_db),
+                     user: models.User = Depends(deps.require_permission(
+                         Permission.payment_register))):
+    """Registra un pago y lo aplica al préstamo (inmutable tras creado)."""
+    from decimal import Decimal
+
+    loan = _get_loan(db, user, loan_id)
+    if loan.status not in ("active", "overdue"):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Solo se aceptan pagos de préstamos activos")
+    amount = Decimal(body.amount)
+    if amount <= 0:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "El importe del pago debe ser positivo")
+    payment = models.LoanPayment(
+        company_id=user.company_id,
+        loan_id=loan.id,
+        amount=amount,
+        payment_date=body.payment_date,
+        method=body.method,
+        is_extraordinary=body.is_extraordinary,
+        notes=body.notes,
+    )
+    db.add(payment)
+    db.flush()
+    deps.audit(db, user, "payment.registered", entity="payment",
+               entity_id=payment.id, detail=f"loan={loan.id} amount={amount}",
+               ip_address=request.client.host if request.client else None)
+    # Si el pago liquida la cartera, marca el préstamo como pagado.
+    view = _rebuild_view(db, loan)
+    if view.status == "PAID_OFF":
+        loan.status = "paid_off"
+        loan.closed_at = utcnow()
+        db.flush()
+        deps.audit(db, user, "loan.closed", entity="loan", entity_id=loan.id,
+                   detail="PAID_OFF",
+                   ip_address=request.client.host if request.client else None)
+    return schemas.PaymentOut.model_validate(payment)
+
+
+@router.get("/loans/{loan_id}/status", response_model=schemas.LoanStatusOut)
+def loan_status(loan_id: str, request: Request, db: Session = Depends(get_db),
+                user: models.User = Depends(deps.require_permission(
+                    Permission.loan_read))):
+    """Estado vivo derivado del motor: saldo, mora, líneas y crédito."""
+    loan = _get_loan(db, user, loan_id)
+    view = _rebuild_view(db, loan)
+    return schemas.LoanStatusOut(
+        loan_id=loan.id,
+        status=view.status,
+        current_balance=str(view.current_balance),
+        total_paid=str(view.total_paid),
+        overdue_amount=str(view.overdue_amount),
+        max_days_overdue=view.max_days_overdue,
+        unapplied_credit=str(view.unapplied_credit),
+        paid_lines=view.paid_lines,
+        overdue_lines=view.overdue_lines,
+        unpaid_interest=str(view.unpaid_interest),
+        unpaid_principal=str(view.unpaid_principal),
+        lines=[schemas.ScheduleLineOut.from_engine_line(l)
+               for l in view.schedule.lines],
+    )
+
+
+@router.get("/loans/{loan_id}/settlement", response_model=schemas.SettlementOut)
+def loan_settlement(loan_id: str, request: Request,
+                    as_of: str | None = Query(default=None),
+                    include_late_fees: bool = Query(default=False),
+                    db: Session = Depends(get_db),
+                    user: models.User = Depends(deps.require_permission(
+                        Permission.loan_read))):
+    """Liquidación anticipada: cuánto falta para cancelar el préstamo."""
+    from datetime import date as _date
+
+    loan = _get_loan(db, user, loan_id)
+    as_of_d = _date.fromisoformat(as_of) if as_of else None
+    # apply_payment muta las líneas in-place (estado vivo); early_settlement
+    # deriva de ese estado, por lo que el saldo refleja los pagos registrados.
+    view = _rebuild_view(db, loan)
+    result = early_settlement(view.schedule, as_of=as_of_d,
+                              include_late_fees=include_late_fees)
+    return schemas.SettlementOut(
+        capital_balance=str(result["capital_balance"]),
+        interest_pending=str(result["interest_pending"]),
+        late_fees=str(result["late_fees"]),
+        total_payoff=str(result["total_payoff"]),
+        as_of=result["as_of"],
+    )

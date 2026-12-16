@@ -1,0 +1,200 @@
+"""Modelos SQLAlchemy: multiempresa con aislamiento estricto por company_id."""
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import (Boolean, Date, DateTime, Enum, ForeignKey, Index,
+                        Integer, JSON, Numeric, String, Text,
+                        UniqueConstraint)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class CompanyStatus(str, enum.Enum):
+    active = "active"
+    suspended = "suspended"
+    closed = "closed"
+
+
+class Company(Base):
+    __tablename__ = "companies"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    rnc: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), default="DOP")
+    status: Mapped[CompanyStatus] = mapped_column(
+        Enum(CompanyStatus, native_enum=False), default=CompanyStatus.active)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    users: Mapped[list["User"]] = relationship(back_populates="company")
+
+
+class UserRole(str, enum.Enum):
+    superadmin = "superadmin"
+    company_admin = "company_admin"
+    manager = "manager"
+    credit_officer = "credit_officer"
+    cashier = "cashier"
+    collector = "collector"
+    accountant = "accountant"
+    auditor = "auditor"
+    client = "client"
+    investor = "investor"
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("email", name="uq_users_email"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    # NULL solo para superadmins globales.
+    company_id: Mapped[str | None] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    role: Mapped[UserRole] = mapped_column(Enum(UserRole, native_enum=False), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    company: Mapped[Company | None] = relationship(back_populates="users")
+
+
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
+    __table_args__ = (Index("ix_refresh_user", "user_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Client(Base):
+    """Cliente de la empresa. Identidad fiscal RD: cédula (persona física)
+    o RNC (persona jurídica). Soft-delete vía is_active."""
+    __tablename__ = "clients"
+    __table_args__ = (
+        UniqueConstraint("company_id", "document_type", "document_number",
+                         name="uq_clients_document"),
+        Index("ix_clients_company", "company_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    document_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    document_number: Mapped[str] = mapped_column(String(40), nullable=False)
+    # Persona física (cédula)
+    first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Persona jurídica (RNC)
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    @property
+    def full_name(self) -> str:
+        if self.name:
+            return self.name
+        return f"{self.first_name or ''} {self.last_name or ''}".strip()
+
+    @property
+    def active(self) -> bool:
+        return bool(self.is_active)
+
+
+class Loan(Base):
+    """Préstamo: snapshot inmutable de condiciones + estado vivo.
+
+    El JSON ``terms_snapshot`` guarda el contrato financiero firmado
+    (LoanTerms serializado vía terms_to_dict); el estado vivo (saldo,
+    pagos, mora) se deriva en tiempo de lectura desde el motor, no se
+    persiste.
+    """
+
+    __tablename__ = "loans"
+
+    id = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        index=True, nullable=False)
+    client_id = mapped_column(
+        String(32), ForeignKey("clients.id", ondelete="RESTRICT"),
+        index=True, nullable=False)
+    product_name = mapped_column(String(200), nullable=False)
+    status = mapped_column(String(32), nullable=False, default="pending")
+    terms_snapshot = mapped_column(JSON, nullable=False)
+    created_at = mapped_column(DateTime(timezone=True), default=utcnow)
+    approved_at = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by = mapped_column(String(32), nullable=True)
+    closed_at = mapped_column(DateTime(timezone=True), nullable=True)
+    notes = mapped_column(Text, nullable=True)
+
+    client = relationship("Client")
+
+    @property
+    def terms(self) -> dict:
+        """Alias para esquemas Pydantic (from_attributes busca 'terms')."""
+        return self.terms_snapshot
+
+
+class LoanPayment(Base):
+    """Pago aplicado a un préstamo; inmutable tras creado."""
+
+    __tablename__ = "loan_payments"
+
+    id = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        index=True, nullable=False)
+    loan_id = mapped_column(
+        String(32), ForeignKey("loans.id", ondelete="CASCADE"),
+        index=True, nullable=False)
+    amount = mapped_column(Numeric(18, 2), nullable=False)
+    payment_date = mapped_column(Date, nullable=False)
+    method = mapped_column(String(32), nullable=False, default="cash")
+    is_extraordinary = mapped_column(Boolean, default=False, nullable=False)
+    notes = mapped_column(Text, nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AuditLog(Base):
+    """Registro inmutable de auditoría. Solo INSERT (ver SECURITY.md)."""
+    __tablename__ = "audit_logs"
+    __table_args__ = (Index("ix_audit_company", "company_id"),
+                      Index("ix_audit_actor", "actor_id"),
+                      Index("ix_audit_created", "created_at"))
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    actor_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    action: Mapped[str] = mapped_column(String(120), nullable=False)
+    entity: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    entity_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -1,0 +1,96 @@
+"""Factory de la aplicación FastAPI + middleware de rate limiting."""
+from __future__ import annotations
+
+import time
+from collections import defaultdict, deque
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import select
+
+from app.config import settings
+from app.db import engine, SessionLocal
+from app.models import Base, User, UserRole
+from app.security import hash_password
+
+
+class RateLimiter:
+    """Rate limiting por IP con ventana deslizante (in-memory, monoproceso).
+
+    En producción multi-usuario usar Redis; la interfaz queda aquí para
+    poder sustituirlo sin tocar los routers.
+    """
+
+    def __init__(self, per_minute: int):
+        self.per_minute = per_minute
+        self._hits: dict[str, deque] = defaultdict(deque)
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        q = self._hits[key]
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= self.per_minute:
+            return False
+        q.append(now)
+        return True
+
+
+limiter = RateLimiter(settings.rate_limit_per_minute)
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title=settings.app_name, version="0.1.0")
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.middleware("http")
+    async def rate_limit_middleware(request: Request, call_next):
+        if request.url.path.startswith("/api/") and request.method != "OPTIONS":
+            ip = request.client.host if request.client else "unknown"
+            if not limiter.allow(ip):
+                return JSONResponse(status_code=429,
+                                    content={"detail": "Demasiadas solicitudes"})
+        return await call_next(request)
+
+    @app.on_event("startup")
+    def _startup() -> None:
+        Base.metadata.create_all(engine)
+        _seed_superadmin()
+
+    from app.routers import auth, clients, loans, users
+
+    app.include_router(auth.router)
+    app.include_router(users.router)
+    app.include_router(users.super_router)
+    app.include_router(clients.router)
+    app.include_router(loans.router)
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"status": "ok", "app": settings.app_name, "env": settings.environment}
+
+    return app
+
+
+def _seed_superadmin() -> None:
+    """Crea el superadmin bootstrap si no existe (idempotente)."""
+    email = settings.bootstrap_superadmin_email.lower()
+    with SessionLocal() as db:
+        existing = db.scalar(select(User).where(User.email == email))
+        if existing is None:
+            db.add(User(email=email,
+                        password_hash=hash_password(settings.bootstrap_superadmin_password),
+                        full_name="Superadmin", role=UserRole.superadmin,
+                        company_id=None, is_active=True))
+            db.commit()
+
+
+app = create_app()
