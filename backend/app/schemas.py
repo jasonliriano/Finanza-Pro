@@ -28,6 +28,20 @@ class CompanyOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CompanyStatusUpdate(BaseModel):
+    """Cambio de estado de empresa reservado al superadmin (Fase 16)."""
+    status: str
+
+    @field_validator("status")
+    @classmethod
+    def _valid_status(cls, v: str) -> str:
+        from app.models import CompanyStatus
+        try:
+            return CompanyStatus(v).value
+        except ValueError:
+            raise ValueError("status debe ser active, suspended o closed")
+
+
 class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -54,6 +68,28 @@ class UserOut(BaseModel):
     totp_enabled: bool
 
     model_config = {"from_attributes": True}
+
+
+class SuperUserOut(BaseModel):
+    """Usuario en la visión global del superadmin (Fase 16): incluye empresa."""
+    id: str
+    company_id: str | None
+    company_name: str | None
+    email: str
+    full_name: str
+    role: str
+    is_active: bool
+    totp_enabled: bool
+
+
+class PlatformMetrics(BaseModel):
+    """Métricas globales de plataforma para el superadmin (Fase 16)."""
+    companies_total: int
+    companies_by_status: dict
+    users_total: int
+    users_active: int
+    loans_total: int
+    loans_by_status: dict
 
 
 class LoginRequest(BaseModel):

@@ -32,7 +32,24 @@ def get_current_user(
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="Usuario inactivo o inexistente")
+    _assert_company_active(db, user)
     return user
+
+
+def _assert_company_active(db: Session, user: models.User) -> None:
+    """Fase 16: bloquea el acceso si la empresa del usuario no está activa.
+
+    Se aplica en cada request autenticado (no solo en login) para que una
+    suspensión del superadmin revoque el acceso de inmediato aunque el JWT
+    del usuario siga vigente. Los superadmin globales (company_id NULL) no
+    tienen empresa y nunca se bloquean por esta vía.
+    """
+    if user.company_id is None:
+        return
+    company = db.get(models.Company, user.company_id)
+    if company is None or company.status != models.CompanyStatus.active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Empresa suspendida o cerrada")
 
 
 def require_permission(permission: Permission):

@@ -110,3 +110,72 @@ def create_company(body: schemas.CompanyCreate, request: Request,
           entity_id=company.id, detail=body.name,
           ip_address=request.client.host if request.client else None)
     return schemas.CompanyOut.model_validate(company)
+
+
+@super_router.patch("/companies/{company_id}/status",
+                    response_model=schemas.CompanyOut)
+def set_company_status(company_id: str, body: schemas.CompanyStatusUpdate,
+                       request: Request,
+                       db: Session = Depends(get_db),
+                       _=Depends(_require_superadmin)):
+    """Suspende/reactiva/cierra una empresa.
+
+    La suspensión es reversible (active↔suspended); ``closed`` es el estado
+    definitivo del tenant. El bloqueo efectivo de los usuarios de la empresa
+    se aplica en ``get_current_user`` (403), no aquí.
+    """
+    company = db.get(models.Company, company_id)
+    if company is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Empresa no encontrada")
+    new_status = models.CompanyStatus(body.status)
+    old = company.status
+    company.status = new_status
+    audit(db, None, "superadmin.company_status_changed", entity="company",
+          entity_id=company.id, detail=f"{old.value}→{new_status.value}",
+          ip_address=request.client.host if request.client else None)
+    return schemas.CompanyOut.model_validate(company)
+
+
+@super_router.get("/users", response_model=list[schemas.SuperUserOut])
+def list_all_users(company_id: str | None = None,
+                    db: Session = Depends(get_db),
+                    _=Depends(_require_superadmin)):
+    """Visión global de usuarios; opcionalmente filtrado por empresa."""
+    stmt = select(models.User)
+    if company_id is not None:
+        stmt = stmt.where(models.User.company_id == company_id)
+    users = db.scalars(stmt).all()
+    companies = {c.id: c.name for c in db.scalars(select(models.Company))}
+    return [schemas.SuperUserOut(
+        id=u.id, company_id=u.company_id,
+        company_name=companies.get(u.company_id) if u.company_id else None,
+        email=u.email, full_name=u.full_name, role=u.role.value,
+        is_active=u.is_active, totp_enabled=u.totp_enabled,
+    ) for u in users]
+
+
+@super_router.get("/metrics", response_model=schemas.PlatformMetrics)
+def platform_metrics(db: Session = Depends(get_db),
+                     _=Depends(_require_superadmin)):
+    """Métricas agregadas de la plataforma (conteos, sin datos de negocio)."""
+    from sqlalchemy import func
+
+    companies_by_status: dict = {}
+    for st, n in db.execute(select(models.Company.status, func.count())
+                             .group_by(models.Company.status)):
+        companies_by_status[st.value] = n
+    loans_by_status: dict = {}
+    for st, n in db.execute(select(models.Loan.status, func.count())
+                             .group_by(models.Loan.status)):
+        loans_by_status[st] = n
+    users_total = db.scalar(select(func.count()).select_from(models.User)) or 0
+    users_active = db.scalar(select(func.count()).select_from(models.User)
+                             .where(models.User.is_active.is_(True))) or 0
+    return schemas.PlatformMetrics(
+        companies_total=sum(companies_by_status.values()),
+        companies_by_status=companies_by_status,
+        users_total=users_total,
+        users_active=users_active,
+        loans_total=sum(loans_by_status.values()),
+        loans_by_status=loans_by_status,
+    )

@@ -21,7 +21,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 13. Reportes | ✅ Completada (portfolio, aging, monthly-flow, income-statement, cash-position; solo lectura) |
 | 14. Notificaciones | ✅ Completada (in-app + outbox email persistido, 7 triggers de negocio, buzón personal) |
 | 15. PWA | ✅ Completada (manifest web, service worker, íconos generados con Pillow; rutas fuera del prefijo /api/) |
-| 16. Superadmin | 🔶 Base (registro de empresas, bootstrap, gestión de empresas y consulta global de auditoría vía Fase 17); pendiente hardening final |
+| 16. Superadmin | ✅ Completada (ciclo de vida de empresas active/suspended/closed aplicado en CADA request, visión global de usuarios, métricas de plataforma, bloqueo inmediato de tenants suspendidos) |
 | 17. Seguridad / Auditoría | ✅ Completada (guard ORM append-only, endpoint de auditoría con filtros/RBAC, headers de seguridad + HSTS en production, rate limiting 429 con headers, revocación por cambio de contraseña) |
 | 18. Pruebas integrales | ⏳ Pendiente |
 
@@ -127,6 +127,15 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - **Paleta fija respetada**: theme_color #10243A, background_color #F5F7FA; `display: standalone`, `lang: es`, categories finance/business.
 - 14 tests (`test_pwa_phase15.py`): estructura y paleta del manifest; íconos resuelven con PNG válido; dimensiones; maskable full-bleed vs any redondeado; glifo con colores de marca; SW como JS con no-cache; precache del shell; guard de auth nunca cacheado; fallback offline; rutas PWA exentas del rate limit; headers de seguridad cubren rutas PWA.
 
+### Superadmin hardening (Fase 16)
+- **La suspensión de una empresa se aplica EN CADA request autenticado**, no solo en login: `deps._assert_company_active(db, user)` se llama desde `get_current_user` (403 "Empresa suspendida o cerrada" para usuarios de empresa no activa). Un JWT vigente de un tenant suspendido deja de funcionar de inmediato; la reactivación (suspended→active) restaura el acceso sin emitir sesión nueva. El superadmin global (`company_id=None`) nunca se bloquea por su empresa.
+- El bloqueo también cubre el camino de entrada: `_check_credentials` (login y 2FA) y el endpoint `/refresh` llaman a `_assert_company_active` → un tenant suspendido no puede ni volver a autenticarse.
+- El endpoint público de solicitudes ya filtraba `Company.status == active` → 404 uniforme (no se filtra si el token existe pero la empresa está suspendida/cerrada).
+- **Nuevos endpoints superadmin** (`app/routers/users.py`): `PATCH /api/superadmin/companies/{company_id}/status` (cuerpo `CompanyStatusUpdate`; auditoría `superadmin.company_status_changed` con detail `"{old}→{new}"` usando `.value` del enum — NO el repr `CompanyStatus.active`; 404 si no existe), `GET /api/superadmin/users` (visión global, filtro opcional `company_id`, esquema `SuperUserOut` con `company_name`), `GET /api/superadmin/metrics` (esquema `PlatformMetrics`: companies_total/by_status, users_total/active, loans_total/by_status — conteos con `func.count()`, sin datos de negocio).
+- Esquemas nuevos en `app/schemas.py`: `CompanyStatusUpdate` (field_validator contra `CompanyStatus`), `SuperUserOut`, `PlatformMetrics`.
+- 13 tests (`test_superadmin_phase16.py`): suspensión bloquea acceso autenticado de inmediato (403); reactivación restaura sin sesión nueva; closed bloquea; suspensión bloquea enlace público de solicitudes (404); superadmin nunca se bloquea a sí mismo; endpoints superadmin rechazan no-superadmin (403) y exigen auth (401); empresa inexistente → 404; valor inválido → 422; transición auditada con detail exacto; listado global de usuarios con filtro; consistencia de métricas; métricas reflejan suspensión.
+- **Bug de test descubierto y corregido** (no de la app): el helper `_set_status(client, super_token, ...)` internamente hacía `_headers(super_token)` → `f"Bearer {token}"`, pero las llamadas pasaban `hs` (un dict ya construido). El f-string convertía el dict en la cadena `"Bearer {'Authorization': 'Bearer eyJ...'}"` → HTTPBearer aceptaba el prefijo, `jwt.decode` recibía el repr del dict → DecodeError → 401. El servidor 401 con "Token inválido o expirado" aunque el MISMO token decodificaba OK en el proceso del test. Lección: instrumentar el branch `except` de `deps.py` (repr de la credencial recibida) fue lo que reveló la causa; los helpers de test que aceptan tokens y helpers que aceptan headers deben tener tipos/ nombres distintos para evitar este cruce silenzioso.
+
 ### Auth / Seguridad (Fase 2)
 - JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
@@ -167,4 +176,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 185 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14).
+- **Estado actual: 198 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13).

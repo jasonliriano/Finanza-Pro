@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.db import get_db
-from app.deps import audit, get_current_user
+from app.deps import _assert_company_active, audit, get_current_user
 from app.security import (create_access_token, create_refresh_token,
                           generate_totp_secret, hash_password, refresh_token_hash,
                           totp_provisioning_uri, verify_password, verify_totp)
@@ -79,6 +79,7 @@ def _check_credentials(db: Session, email: str, password: str,
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Credenciales inválidas")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Usuario inactivo")
+    _assert_company_active(db, user)
     return user
 
 
@@ -153,6 +154,7 @@ def refresh(body: schemas.RefreshRequest, db: Session = Depends(get_db)):
     user = db.get(models.User, tok.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario inválido")
+    _assert_company_active(db, user)
     return _issue_tokens(db, user)
 
 
