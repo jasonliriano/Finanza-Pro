@@ -460,3 +460,67 @@ class Investment(Base):
     withdrawn_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True)
     withdrawn_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class Notification(Base):
+    """Notificación in-app dirigida a un usuario específico (Fase 14).
+
+    Se crea vía `app.services.notify` cuando ocurre un evento de negocio
+    (solicitud recibida, préstamo aprobado, pago registrado, caso de cobranza
+    abierto, retiro de inversión). El canal de email se materializa como fila
+    en `EmailMessage` (outbox), nunca como envío SMTP inline.
+    """
+    __tablename__ = "notifications"
+    __table_args__ = (
+        Index("ix_notifications_user", "user_id"),
+        Index("ix_notifications_company", "company_id"),
+        Index("ix_notifications_read", "user_id", "read_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False)
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # Tipo de evento: application.submitted, loan.approved, payment.registered,
+    # collection.case_opened, investment.withdrawn, etc.
+    kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    entity: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    entity_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
+
+
+class EmailMessage(Base):
+    """Outbox de correo saliente (Fase 14).
+
+    Cada notificación in-app genera además una fila aquí con status="pending".
+    Un worker externo (fuera del request cycle) la consume y la marca "sent" o
+    "failed". En desarrollo/tests el outbox es el canal funcional: las filas
+    son la prueba de que el evento ocurrió. No hay SMTP inline.
+    """
+    __tablename__ = "email_messages"
+    __table_args__ = (
+        Index("ix_email_status", "status"),
+        Index("ix_email_company", "company_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False)
+    to_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    subject: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False,
+                                         default="pending")
+    # pending | sent | failed
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)

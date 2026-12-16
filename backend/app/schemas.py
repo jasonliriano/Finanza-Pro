@@ -793,3 +793,25 @@ class CashPositionOut(BaseModel):
     outstanding_balance: str
     overdue_amount: str
     net_position: str
+
+
+class NotificationOut(BaseModel):
+    """Notificación in-app (Fase 14). Solo lectura desde el buzón personal."""
+    id: str
+    kind: str
+    title: str
+    body: str
+    entity: str | None
+    entity_id: str | None
+    read_at: datetime | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class UnreadCountOut(BaseModel):
+    unread: int
+
+
+class MarkAllOut(BaseModel):
+    marked: int

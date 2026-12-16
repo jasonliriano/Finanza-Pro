@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import deps, models, schemas
+from app.services import notify
 from app.db import get_db
 from app.models import utcnow
 from app.engine import (
@@ -154,6 +155,11 @@ def approve_loan(loan_id: str, request: Request, db: Session = Depends(get_db),
                              created_by=user.id)
     deps.audit(db, user, "loan.approved", entity="loan", entity_id=loan.id,
                ip_address=request.client.host if request.client else None)
+    # Fase 14: notificar al equipo de cobranza (collection_manage).
+    notify.notify_roles(db, user.company_id, notify.COLLECTION_ROLES,
+                        "loan.approved", "Préstamo aprobado",
+                        f"El préstamo {loan.id} ({loan.product_name}) fue "
+                        "aprobado y desembolsado.")
     return schemas.LoanOut.model_validate(loan)
 
 
@@ -182,6 +188,11 @@ def restructure_loan(loan_id: str, body: schemas.RestructureIn,
     deps.audit(db, user, "loan.restructured", entity="loan",
                entity_id=loan.id, detail=body.strategy,
                ip_address=request.client.host if request.client else None)
+    # Fase 14: notificar al equipo de cobranza.
+    notify.notify_roles(db, user.company_id, notify.COLLECTION_ROLES,
+                        "loan.restructured", "Préstamo reestructurado",
+                        f"El préstamo {loan.id} fue reestructurado "
+                        f"(estrategia: {body.strategy}).")
     return schemas.LoanOut.model_validate(loan)
 
 
@@ -218,6 +229,11 @@ def register_payment(loan_id: str, body: schemas.PaymentCreate,
     deps.audit(db, user, "payment.registered", entity="payment",
                entity_id=payment.id, detail=f"loan={loan.id} amount={amount}",
                ip_address=request.client.host if request.client else None)
+    # Fase 14: notificar al equipo de cobranza.
+    notify.notify_roles(db, user.company_id, notify.COLLECTION_ROLES,
+                        "payment.registered", "Pago registrado",
+                        f"Se registró un pago de {amount} al préstamo "
+                        f"{loan.id}.")
     # Estado DESPUÉS del pago.
     view = _rebuild_view(db, loan)
     # Asiento automático de cobro (Fase 11): debe Caja el total; abonos a
@@ -236,6 +252,11 @@ def register_payment(loan_id: str, body: schemas.PaymentCreate,
         deps.audit(db, user, "loan.closed", entity="loan", entity_id=loan.id,
                    detail="PAID_OFF",
                    ip_address=request.client.host if request.client else None)
+        # Fase 14: notificar liquidación al equipo de cobranza.
+        notify.notify_roles(db, user.company_id, notify.COLLECTION_ROLES,
+                            "loan.settled", "Préstamo liquidado",
+                            f"El préstamo {loan.id} quedó totalmente "
+                            "liquidado.")
     return schemas.PaymentOut.model_validate(payment)
 
 

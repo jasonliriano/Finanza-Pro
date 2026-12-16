@@ -23,6 +23,7 @@ from app import deps, models, schemas
 from app.db import get_db
 from app.models import CompanyStatus, utcnow
 from app.engine import LoanTerms, terms_to_dict
+from app.services import notify
 from app.rbac import Permission
 
 router = APIRouter(prefix="/api", tags=["applications"])
@@ -117,6 +118,13 @@ def submit_public_application(token: str,
                entity_id=app_.id,
                detail=f"{body.document_type}:{body.document_number}",
                ip_address=request.client.host if request.client else None)
+    # Fase 14: notificar a quienes aprueban crédito (rol loan_approve).
+    notify.notify_roles(db, company.id, notify.CREDIT_ROLES,
+                        "application.submitted",
+                        "Nueva solicitud de préstamo",
+                        f"El solicitante {body.document_number} pidió "
+                        f"{body.product_name.strip()} por {body.amount}.",
+                        entity="loan_application", entity_id=app_.id)
     return schemas.ApplicationOut.model_validate(app_)
 
 

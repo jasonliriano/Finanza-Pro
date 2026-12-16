@@ -19,7 +19,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 11. Contabilidad doble partida | ✅ Completada (libro cuadrado, asientos automáticos de desembolso/cobro, manual, balance de comprobación) |
 | 12. Inversionistas | ✅ Completada (aportes con usuario o externo, retiro unidireccional, rendimiento estimado por prorrata) |
 | 13. Reportes | ✅ Completada (portfolio, aging, monthly-flow, income-statement, cash-position; solo lectura) |
-| 14. Notificaciones | ⏳ Pendiente |
+| 14. Notificaciones | ✅ Completada (in-app + outbox email persistido, 7 triggers de negocio, buzón personal) |
 | 15. PWA | ⏳ Pendiente |
 | 16. Superadmin | 🔶 Base (registro de empresas, bootstrap, gestión de empresas y consulta global de auditoría vía Fase 17); pendiente hardening final |
 | 17. Seguridad / Auditoría | ✅ Completada (guard ORM append-only, endpoint de auditoría con filtros/RBAC, headers de seguridad + HSTS en production, rate limiting 429 con headers, revocación por cambio de contraseña) |
@@ -111,6 +111,14 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Dinero Decimal→string en esquemas vía helper `_strmoney` (Pydantic v2 NO coerciona Decimal→str; los campos `str` de salida requieren conversión explícita).
 - 15 tests (`test_reports_phase13.py`): portfolio con totales exactos y pago que reduce saldo; exclusión de pending/paid_off; aging determinista con `as_of` explícito (buckets 1-30:0/31-60:1/61-90:1/90+:2 para plan francés inicio 2026-01-01, as_of 2026-06-01; antes del primer vencimiento todo 0; pago reduce buckets); monthly-flow cronológico con desembolso en mes actual; income-statement 0.00 sin cobros → 1000.00 tras cuota 1; cash-position cruza libro+motor (caja −91115.12, CxC 92115.12, neto 1000.00); RBAC 403 cashier/collector + manager 200; aislamiento cross-company en los 5; 401 sin token; lecturas NO generan auditoría.
 
+### Notificaciones (Fase 14)
+- **Dos canales persistentes**: buzón in-app (`Notification`: company_id, user_id, kind, title, body, entity, entity_id, read_at, created_at) y outbox de email (`EmailMessage`: company_id, to_email, subject, body, status pending/sent/failed, created_at, sent_at). **El outbox NUNCA hace SMTP inline**: es infraestructura persistida (en producción un worker lo drena; en tests el outbox ES el canal funcional).
+- Servicio `app/services/notify.py`: `notify_roles(db, company_id, roles, kind, title, body, entity, entity_id)` resuelve usuarios ACTIVOS por rol y crea Notification + EmailMessage (to_email=user.email, status="pending"); NO hace commit (el router commitea). `notify_user` retorna 0 si `user.company_id is None` (superadmin no tiene buzón de empresa). Constantes `COLLECTION_ROLES=[company_admin, manager, collector]` y `CREDIT_ROLES=[company_admin, manager]`.
+- **7 triggers de negocio** (todos con entity/entity_id cuando aplica): application.submitted→CREDIT_ROLES (applications.py); loan.approved→COLLECTION_ROLES (loans.py); loan.restructured→COLLECTION_ROLES (loans.py); payment.registered→COLLECTION_ROLES (loans.py); loan.settled→COLLECTION_ROLES (loans.py al pasar a paid_off); collection.case_opened→COLLECTION_ROLES + direccional al cobrador asignado (collections.py); investment.withdrawn→[company_admin] (investments.py).
+- Decisión: leer/marcar notificaciones NO genera auditoría (estado de UX, no mutación de negocio).
+- API: GET /api/notifications (filtro `unread` bool|null, paginado, orden created_at.desc()), GET /api/notifications/unread-count, POST /api/notifications/{id}/read (idempotente: conserva el primer read_at; 404 uniforme si no es propia), POST /api/notifications/read-all (UPDATE masivo). Buzones son estrictamente personales: cada usuario solo ve las suyas.
+- 12 tests (`test_notifications_phase14.py`): application.submitted llega a admin+manager con entity; loan.approved llega al grupo COLLECTION_ROLES (admin y cobrador); payment.registered/notificaciones acumulativas del ciclo completo; loan.settled al liquidar; collection.case_opened grupal + direccional al asignado; investment.withdrawn solo company_admin; unread-count y read idempotente; read-all masivo; aislamiento cross-company; 401 sin token; outbox con destinatarios correctos.
+
 ### Auth / Seguridad (Fase 2)
 - JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
@@ -151,4 +159,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 159 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12).
+- **Estado actual: 171 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12).

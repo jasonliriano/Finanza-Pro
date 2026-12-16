@@ -18,6 +18,7 @@ from app import deps, models, schemas
 from app.db import get_db
 from app.models import utcnow
 from app.rbac import Permission
+from app.services import notify
 from app.services.reports import rebuild_view
 
 router = APIRouter(prefix="/api", tags=["collections"])
@@ -167,6 +168,21 @@ def create_case(body: schemas.CollectionCaseCreate, request: Request,
     deps.audit(db, user, "collection.case_opened", entity="collection_case",
                entity_id=case.id, detail=f"loan={loan.id}",
                ip_address=request.client.host if request.client else None)
+    # Fase 14: notificar al grupo de cobranza y, si hay cobrador asignado,
+    # notificación direccional adicional al cobrador.
+    notify.notify_roles(db, user.company_id, notify.COLLECTION_ROLES,
+                        "collection.case_opened", "Caso de cobranza abierto",
+                        f"Se abrió el caso {case.id} sobre el préstamo "
+                        f"{loan.id}.")
+    if case.assigned_to is not None:
+        assignee = db.get(models.User, case.assigned_to)
+        if (assignee is not None and assignee.company_id == user.company_id
+                and assignee.is_active):
+            notify.notify_user(db, assignee, "collection.case_opened",
+                               "Caso de cobranza asignado",
+                               f"Se te asignó el caso {case.id} sobre el "
+                               f"préstamo {loan.id}.",
+                               entity="collection_case", entity_id=case.id)
     return schemas.CollectionCaseOut.model_validate(case)
 
 

@@ -88,7 +88,7 @@ def create_app() -> FastAPI:
 
     from app.routers import (accounting, applications, audit, auth, clients,
                              collections, collaterals, investments, loans,
-                             reports, users)
+                             notifications, reports, users)
 
     app.include_router(auth.router)
     app.include_router(users.router)
@@ -102,6 +102,7 @@ def create_app() -> FastAPI:
     app.include_router(investments.router)
     app.include_router(audit.router)
     app.include_router(reports.router)
+    app.include_router(notifications.router)
 
     @app.get("/api/health")
     def health() -> dict:

@@ -22,6 +22,7 @@ from app import deps, models, schemas
 from app.db import get_db
 from app.engine.decimal_utils import money
 from app.rbac import Permission, UserRole
+from app.services import notify
 
 router = APIRouter(prefix="/api", tags=["investments"])
 
@@ -202,6 +203,10 @@ def withdraw_investment(investment_id: str, request: Request,
     db.flush()
     deps.audit(db, user, "investment.withdrawn", entity="investment",
                entity_id=inv.id, detail=str(inv.amount), ip_address=_ip(request))
+    # Fase 14: notificar a los gestores de inversión (investor_manage).
+    notify.notify_roles(db, user.company_id, [UserRole.company_admin],
+                        "investment.withdrawn", "Inversión retirada",
+                        f"La inversión {inv.id} por {inv.amount} fue retirada.")
     db.commit()
     db.refresh(inv)
     return inv
