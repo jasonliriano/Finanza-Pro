@@ -330,3 +330,79 @@ class Collateral(Base):
                                onupdate=utcnow)
     released_at = mapped_column(DateTime(timezone=True), nullable=True)
     released_by = mapped_column(String(32), nullable=True)
+
+class Account(Base):
+    """Cuenta del plan contable (Fase 11). Por empresa; códigos únicos.
+
+    Tipos: asset (activo), liability (pasivo), equity (patrimonio),
+    income (ingresos), expense (gastos). El libro debe cuadrar por asiento:
+    Σ(debe) == Σ(haber) — validado en el servicio, no en BD.
+    """
+
+    __tablename__ = "accounts"
+    __table_args__ = (
+        UniqueConstraint("company_id", "code", name="uq_accounts_company_code"),
+        Index("ix_accounts_company", "company_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False)
+    code: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    type: Mapped[str] = mapped_column(String(16), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
+
+
+class JournalEntry(Base):
+    """Asiento contable (Fase 11). Inmutable tras creado: correcciones se
+    hacen con asientos de reverso, nunca editando éste."""
+
+    __tablename__ = "journal_entries"
+    __table_args__ = (
+        Index("ix_journal_entries_company", "company_id"),
+        Index("ix_journal_entries_loan", "loan_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False)
+    loan_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("loans.id", ondelete="SET NULL"),
+        nullable=True)
+    entry_date: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    # loan_disbursement | payment | manual | reversal
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
+
+    lines: Mapped[list["JournalLine"]] = relationship(
+        back_populates="entry", cascade="all, delete-orphan",
+        lazy="selectin")
+
+
+class JournalLine(Base):
+    """Línea de asiento: una cuenta, debe o haber (nunca ambos > 0)."""
+
+    __tablename__ = "journal_lines"
+    __table_args__ = (Index("ixJL_entry", "entry_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    entry_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("journal_entries.id", ondelete="CASCADE"),
+        nullable=False)
+    account_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="RESTRICT"),
+        nullable=False)
+    debit: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0"))
+    credit: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0"))
+    memo: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    entry: Mapped[JournalEntry] = relationship(back_populates="lines")

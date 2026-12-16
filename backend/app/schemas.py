@@ -558,3 +558,72 @@ class CollateralOut(BaseModel):
         return None if v is None else str(v)
 
     model_config = {"from_attributes": True}
+
+
+# --- Contabilidad doble partida (Fase 11) ---
+
+_ACCOUNT_TYPE_RE = r"^(asset|liability|equity|income|expense)$"
+
+
+class AccountCreate(BaseModel):
+    code: str = Field(min_length=1, max_length=16, pattern=r"^[0-9A-Za-z\-]+$")
+    name: str = Field(min_length=2, max_length=200)
+    type: str = Field(pattern=_ACCOUNT_TYPE_RE)
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def _lower_type(cls, v: object):
+        return v.lower() if isinstance(v, str) else v
+
+
+class AccountOut(BaseModel):
+    id: str
+    code: str
+    name: str
+    type: str
+    is_active: bool
+
+    model_config = {"from_attributes": True}
+
+
+class JournalLineIn(BaseModel):
+    account_code: str = Field(min_length=1, max_length=16)
+    debit: str = Field(default="0", pattern=_DECIMAL_RE)
+    credit: str = Field(default="0", pattern=_DECIMAL_RE)
+    memo: str | None = Field(default=None, max_length=500)
+
+
+class ManualEntryIn(BaseModel):
+    entry_date: date
+    description: str = Field(min_length=3, max_length=2000)
+    lines: List[JournalLineIn] = Field(min_length=2)
+
+
+class JournalLineOut(BaseModel):
+    account_code: str
+    account_name: str
+    account_type: str
+    debit: str
+    credit: str
+    memo: str | None
+
+
+class JournalEntryOut(BaseModel):
+    id: str
+    company_id: str
+    loan_id: str | None
+    entry_date: datetime
+    source: str
+    description: str
+    created_by: str | None
+    created_at: datetime
+    lines: List[JournalLineOut]
+
+
+class TrialBalanceRowOut(BaseModel):
+    code: str
+    name: str
+    type: str
+    debit: str
+    credit: str
+    balance: str

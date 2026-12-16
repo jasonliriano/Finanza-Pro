@@ -16,8 +16,8 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 8. Solicitudes digitales | ✅ Completada (enlace público por empresa, aprobación crea Cliente+Loan) |
 | 9. Garantías | ✅ Completada (CRUD ligado a préstamo, ciclo de vida active→released/executed) |
 | 10. Contratos PDF | ✅ Completada (generación server-side con reportlab, desde snapshot firmado) |
-| 11. Contabilidad doble partida | ⏳ Siguiente |
-| 12. Inversionistas | ⏳ Pendiente |
+| 11. Contabilidad doble partida | ✅ Completada (libro cuadrado, asientos automáticos de desembolso/cobro, manual, balance de comprobación) |
+| 12. Inversionistas | ⏳ Siguiente |
 | 13. Reportes | ⏳ Pendiente |
 | 14. Notificaciones | ⏳ Pendiente |
 | 15. PWA | ⏳ Pendiente |
@@ -83,6 +83,13 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Money formateado con separadores de miles y 2 decimales (`_fmt_money`); tasas con 6 decimales.
 - 5 tests (generación, garantías incluidas, 404 inexistente, aislamiento cross-company, rol auditor con solo lectura).
 
+### Contabilidad doble partida (Fase 11)
+- Modelos `Account` (plan contable por empresa, código único), `JournalEntry` (inmutable tras creado; correcciones vía reverso) y `JournalLine` (una cuenta, debe o haber, nunca ambos > 0).
+- Servicio `app/services/ledger.py`: `ensure_chart` siembra plan estándar por empresa (1100 Caja, 1200 CxC aprestatarios, 1300 mora por cobrar, 2100 sobrepagos/crédito, 4100 intereses, 4200 mora, 5100 gastos); `post_entry` valida Σdebe==Σhaber y rechaza negativos/debe+y-haber; `post_disbursement` y `post_payment` son los asientos automáticos.
+- **Asientos automáticos enganchados en el flujo de préstamos**: aprobación → debe 1200 / haber 1100 por el principal; registro de pago → debe 1100 el total cobrado, abonos a 4100 (intereses) y 1200 (capital) calculados como **delta real del motor** (`view_before` vs `view_after`), sobrante → 2100. La contabilidad refleja el motor, no cálculos paralelos.
+- Router `app/routers/accounting.py`: plan de cuentas (GET/POST), asientos (GET lista con filtros loan/source, GET detalle, POST manual), balance de comprobación. RBAC: lectura `accounting_read`, asientos manuales `accounting_write` (company_admin y accountant; manager/auditor solo lectura).
+- 9 tests (siembra del plan, asiento de desembolso, asiento de cobro cuadrado, balance de comprobación, manual descuadrado 422, manual cuadrado 201, cuenta duplicada 409, RBAC por rol, aislamiento entre empresas).
+
 ### Auth / Seguridad (Fase 2)
 - JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
@@ -110,4 +117,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 114 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5).
+- **Estado actual: 123 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9).

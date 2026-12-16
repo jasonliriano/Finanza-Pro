@@ -165,6 +165,11 @@ def approve_loan(loan_id: str, request: Request, db: Session = Depends(get_db),
     loan.approved_at = utcnow()
     loan.approved_by = user.id
     db.flush()
+    # Asiento automático de desembolso (Fase 11): debe CxC / haber Caja.
+    from app.services import ledger
+    ledger.post_disbursement(db, company_id=user.company_id, loan_id=loan.id,
+                             principal=loan.terms_snapshot.get("principal", "0"),
+                             created_by=user.id)
     deps.audit(db, user, "loan.approved", entity="loan", entity_id=loan.id,
                ip_address=request.client.host if request.client else None)
     return schemas.LoanOut.model_validate(loan)
@@ -215,6 +220,8 @@ def register_payment(loan_id: str, body: schemas.PaymentCreate,
     if amount <= 0:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                             "El importe del pago debe ser positivo")
+    # Estado ANTES del pago: sirve para derivar la imputación contable.
+    view_before = _rebuild_view(db, loan)
     payment = models.LoanPayment(
         company_id=user.company_id,
         loan_id=loan.id,
@@ -229,8 +236,17 @@ def register_payment(loan_id: str, body: schemas.PaymentCreate,
     deps.audit(db, user, "payment.registered", entity="payment",
                entity_id=payment.id, detail=f"loan={loan.id} amount={amount}",
                ip_address=request.client.host if request.client else None)
-    # Si el pago liquida la cartera, marca el préstamo como pagado.
+    # Estado DESPUÉS del pago.
     view = _rebuild_view(db, loan)
+    # Asiento automático de cobro (Fase 11): debe Caja el total; abonos a
+    # intereses/capital según el delta real del motor; sobrante → 2100.
+    from app.services import ledger
+    interest_delta = view_before.unpaid_interest - view.unpaid_interest
+    principal_delta = view_before.unpaid_principal - view.unpaid_principal
+    ledger.post_payment(
+        db, company_id=user.company_id, loan_id=loan.id, amount=amount,
+        interest_part=interest_delta, principal_part=principal_delta,
+        created_by=user.id)
     if view.status == "PAID_OFF":
         loan.status = "paid_off"
         loan.closed_at = utcnow()
