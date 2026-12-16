@@ -20,7 +20,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 12. Inversionistas | ✅ Completada (aportes con usuario o externo, retiro unidireccional, rendimiento estimado por prorrata) |
 | 13. Reportes | ✅ Completada (portfolio, aging, monthly-flow, income-statement, cash-position; solo lectura) |
 | 14. Notificaciones | ✅ Completada (in-app + outbox email persistido, 7 triggers de negocio, buzón personal) |
-| 15. PWA | ⏳ Pendiente |
+| 15. PWA | ✅ Completada (manifest web, service worker, íconos generados con Pillow; rutas fuera del prefijo /api/) |
 | 16. Superadmin | 🔶 Base (registro de empresas, bootstrap, gestión de empresas y consulta global de auditoría vía Fase 17); pendiente hardening final |
 | 17. Seguridad / Auditoría | ✅ Completada (guard ORM append-only, endpoint de auditoría con filtros/RBAC, headers de seguridad + HSTS en production, rate limiting 429 con headers, revocación por cambio de contraseña) |
 | 18. Pruebas integrales | ⏳ Pendiente |
@@ -119,6 +119,14 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - API: GET /api/notifications (filtro `unread` bool|null, paginado, orden created_at.desc()), GET /api/notifications/unread-count, POST /api/notifications/{id}/read (idempotente: conserva el primer read_at; 404 uniforme si no es propia), POST /api/notifications/read-all (UPDATE masivo). Buzones son estrictamente personales: cada usuario solo ve las suyas.
 - 12 tests (`test_notifications_phase14.py`): application.submitted llega a admin+manager con entity; loan.approved llega al grupo COLLECTION_ROLES (admin y cobrador); payment.registered/notificaciones acumulativas del ciclo completo; loan.settled al liquidar; collection.case_opened grupal + direccional al asignado; investment.withdrawn solo company_admin; unread-count y read idempotente; read-all masivo; aislamiento cross-company; 401 sin token; outbox con destinatarios correctos.
 
+### PWA (Fase 15)
+- **Infraestructura PWA servida desde el backend** (`app/routers/pwa.py`): `/manifest.webmanifest` (application/manifest+json), `/sw.js` (application/javascript, `Cache-Control: no-cache` + `Service-Worker-Allowed: /`) y `/icons/{name}` (PNG generados en memoria con Pillow, cacheados a nivel de módulo — sin binarios en el repositorio). El futuro frontend Vite registrará `/sw.js` y enlazará el manifest.
+- **Las rutas PWA viven fuera del prefijo `/api/`**: el rate limiting solo aplica a `/api/*`, así que el shell PWA sigue servible aunque la API se sature (verificado con test mutando `limiter.per_minute`).
+- **Íconos**: 192/512 con esquinas redondeadas (propósito "any", fondo transparente) y 512 maskable a sangre completa (esquinas opacas) con el glifo dentro de la zona segura central 80%. Glifo de marca: fondo #10243A con tres barras ascendentes #10B981. Deterministas (dos peticiones → bytes idénticos).
+- **Service worker**: precache del shell PWA; API GET network-first con respaldo offline; estáticos cache-first; **las rutas `/api/auth/` nunca se cachean** (el guard va antes del manejo genérico de `/api/`); limpieza de cachés obsoletas en activate; fallback offline "Sin conexión" (HTML inline, paleta del proyecto).
+- **Paleta fija respetada**: theme_color #10243A, background_color #F5F7FA; `display: standalone`, `lang: es`, categories finance/business.
+- 14 tests (`test_pwa_phase15.py`): estructura y paleta del manifest; íconos resuelven con PNG válido; dimensiones; maskable full-bleed vs any redondeado; glifo con colores de marca; SW como JS con no-cache; precache del shell; guard de auth nunca cacheado; fallback offline; rutas PWA exentas del rate limit; headers de seguridad cubren rutas PWA.
+
 ### Auth / Seguridad (Fase 2)
 - JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
@@ -159,4 +167,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 171 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12).
+- **Estado actual: 185 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14).
