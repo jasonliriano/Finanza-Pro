@@ -501,3 +501,60 @@ class PublicLinkOut(BaseModel):
 
     token: str
     url: str
+
+
+# ---------------------------------------------------------------------------
+# Garantías (Fase 9)
+# ---------------------------------------------------------------------------
+
+_COLLATERAL_TYPES = ("vehiculo", "inmueble", "nomina", "pagare",
+                     "aval_personal", "otro")
+_COLLATERAL_STATUS = ("active", "released", "executed")
+
+
+class CollateralCreate(BaseModel):
+    type: str = Field(pattern=f"^({'|'.join(_COLLATERAL_TYPES)})$")
+    description: str = Field(min_length=2, max_length=2000)
+    estimated_value: str | None = Field(default=None, pattern=_DECIMAL_RE)
+    currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
+    reference: str | None = Field(default=None, max_length=200)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _empty_notes_to_none(cls, v: object):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class CollateralUpdate(BaseModel):
+    description: str | None = Field(default=None, min_length=2, max_length=2000)
+    estimated_value: str | None = Field(default=None, pattern=_DECIMAL_RE)
+    reference: str | None = Field(default=None, max_length=200)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class CollateralOut(BaseModel):
+    id: str
+    company_id: str
+    loan_id: str
+    type: str
+    description: str
+    estimated_value: str | None
+    currency: str
+    reference: str | None
+    status: str
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+    released_at: datetime | None
+    released_by: str | None
+
+    @field_validator("estimated_value", mode="before")
+    @classmethod
+    def _numeric_to_str(cls, v):
+        # SQLAlchemy Numeric devuelve Decimal; el contrato JSON es string.
+        return None if v is None else str(v)
+
+    model_config = {"from_attributes": True}

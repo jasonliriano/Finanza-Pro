@@ -14,8 +14,8 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 6. Préstamos | ✅ Completada (ciclo de vida, pagos, reestructuración, liquidación) |
 | 7. Pagos / Cobranzas | ✅ Completada (mora derivada del motor, casos de cobranza) |
 | 8. Solicitudes digitales | ✅ Completada (enlace público por empresa, aprobación crea Cliente+Loan) |
-| 9. Garantías | ⏳ Siguiente |
-| 10. Contratos PDF | ⏳ Pendiente |
+| 9. Garantías | ✅ Completada (CRUD ligado a préstamo, ciclo de vida active→released/executed) |
+| 10. Contratos PDF | ⏳ Siguiente |
 | 11. Contabilidad doble partida | ⏳ Pendiente |
 | 12. Inversionistas | ⏳ Pendiente |
 | 13. Reportes | ⏳ Pendiente |
@@ -69,6 +69,13 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Validación de identidad fiscal replicada del patrón de clients: cédula exige first_name+last_name, RNC exige name (422 si falta).
 - Lectura de solicitudes: `loan_read` (incluye credit_officer/cashier); decisión: `loan_approve`; enlace público: `company_manage`.
 
+### Garantías (Fase 9)
+- Modelo `Collateral`: ligado a `Loan` (FK ondelete CASCADE), tipos `vehiculo|inmueble|nomina|pagare|aval_personal|otro`, valor estimado informativo (NO altera el motor financiero), ciclo de vida `active → released|executed`.
+- Endpoints: listado/creación anidadas en `/api/loans/{loan_id}/collaterals`; detalle/edición/eliminación y transiciones `/api/collaterals/{id}[/release|/execute]`.
+- RBAC: lectura con `loan_read`, gestión con `loan_write` (cashier/collector solo leen; la garantía se gestiona desde el lado crédito).
+- Solo garantías `active` se editan/eliminan/liberan/ejecutan; transición sobre garantía ya liberada/ejecutada → 409 (trazabilidad inmutable). Eliminación solo de activas; liberadas/ejecutadas quedan como histórico.
+- Cross-company → 404 (mismo patrón `_get_*` que préstamos/cobranzas). Auditoría: `collateral.created/updated/deleted/released/executed`.
+
 ### Auth / Seguridad (Fase 2)
 - JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
@@ -96,4 +103,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 100 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, +1 extra de regresión).
+- **Estado actual: 109 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, +1 extra de regresión).

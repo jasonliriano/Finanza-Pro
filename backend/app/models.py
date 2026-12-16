@@ -296,3 +296,37 @@ class LoanApplication(Base):
         if self.name:
             return self.name
         return f"{self.first_name or ''} {self.last_name or ''}".strip()
+
+
+class Collateral(Base):
+    """Garantía asociada a un préstamo (Fase 9).
+
+    Tipos soportados: vehiculo, inmueble, nomina (deducción por nómina),
+    pagare, aval personal y otro. El valor estimado es informativo (no altera
+    el motor financiero); el ciclo de vida es active → released|executed.
+    """
+
+    __tablename__ = "collaterals"
+    __table_args__ = (Index("ix_coll_company", "company_id"),
+                      Index("ix_coll_loan", "loan_id"),
+                      Index("ix_coll_status", "status"))
+
+    id = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        index=True, nullable=False)
+    loan_id = mapped_column(
+        String(32), ForeignKey("loans.id", ondelete="CASCADE"),
+        index=True, nullable=False)
+    type = mapped_column(String(32), nullable=False)
+    description = mapped_column(Text, nullable=False)
+    estimated_value = mapped_column(Numeric(18, 2), nullable=True)
+    currency = mapped_column(String(3), nullable=False, default="DOP")
+    reference = mapped_column(String(200), nullable=True)  # placa, nº póliza…
+    status = mapped_column(String(16), nullable=False, default="active")
+    notes = mapped_column(Text, nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at = mapped_column(DateTime(timezone=True), default=utcnow,
+                               onupdate=utcnow)
+    released_at = mapped_column(DateTime(timezone=True), nullable=True)
+    released_by = mapped_column(String(32), nullable=True)
