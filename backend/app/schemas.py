@@ -684,3 +684,19 @@ class InvestmentSummaryOut(BaseModel):
     active_count: int
     net_interest_income: str
     rows: List[InvestmentSummaryRowOut]
+
+
+class AuditLogOut(BaseModel):
+    """Salida de consulta de auditoría (Fase 17). Solo lectura."""
+    id: str
+    company_id: str | None
+    actor_id: str | None
+    actor_email: str | None = None
+    action: str
+    entity: str | None
+    entity_id: str | None
+    detail: str | None
+    ip_address: str | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

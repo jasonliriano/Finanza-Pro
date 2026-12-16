@@ -21,8 +21,8 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 13. Reportes | ⏳ Siguiente |
 | 14. Notificaciones | ⏳ Pendiente |
 | 15. PWA | ⏳ Pendiente |
-| 16. Superadmin | ✅ Base (registro de empresas, superadmin bootstrap) |
-| 17. Seguridad / Auditoría | 🔶 Parcial (bcrypt, JWT+refresh, 2FA, lockout, auditoría inmutable; falta rate limiting fino por endpoint y hardening final) |
+| 16. Superadmin | 🔶 Base (registro de empresas, bootstrap, gestión de empresas y consulta global de auditoría vía Fase 17); pendiente hardening final |
+| 17. Seguridad / Auditoría | ✅ Completada (guard ORM append-only, endpoint de auditoría con filtros/RBAC, headers de seguridad + HSTS en production, rate limiting 429 con headers, revocación por cambio de contraseña) |
 | 18. Pruebas integrales | ⏳ Pendiente |
 
 ## Decisiones de diseño
@@ -103,6 +103,16 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
 - Matriz `ROLE_PERMISSIONS` inmutable por deploy.
 
+### Seguridad / Auditoría (Fase 17)
+- **Inmutabilidad de auditoría a nivel ORM**: `event.listen(AuditLog, "before_update"/"before_delete")` lanza `RuntimeError` — la tabla es append-only incluso si algún código futuro intenta mutarla. Solo `deps.audit` escribe; no hay endpoints UPDATE/DELETE.
+- Router `GET /api/audit/logs` (RBAC `audit_read`: company_admin y auditor): filtros `company_id` (solo superadmin puede filtrar por empresa ajena; los demás se fuerzan a su company_id), `actor_id`, `entity`, `entity_id`, `action` (prefijo exacto), `date_from`/`date_to` (inclusivo sobre la fecha UTC de `created_at`); paginado `limit` (≤200)/`offset`; orden `created_at.desc()`. `actor_email` se enriquece con bulk query sobre `User`. **Leer auditoría NO genera entradas** (evita recursión).
+- **Headers de seguridad** en TODA respuesta vía middleware HTTP en `create_app()`: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`; `Strict-Transport-Security: max-age=31536000; includeSubDomains` SOLO cuando `settings.environment == "production"` (se lee en cada request; los tests mutan `app.config.settings.environment` para verificarlo).
+- **Orden real de middlewares en Starlette** (verificado empíricamente): el middleware agregado ÚLTIMO queda como capa MÁS EXTERIOR. Por eso `security_headers_middleware` se define DESPUÉS de `rate_limit_middleware` en `main.py`: los headers de seguridad cubren también las respuestas 429 (verificado en test con `limiter.per_minute=2`).
+- Rate limiting global por IP (`limiter._hits` dict en memoria; para producción Redis vía docker-compose ya preparado).
+- Login con email desconocido → 401 uniforme y entrada de auditoría `auth.login_failed` con actor/company NULL (no se filtra qué emails existen).
+- Cambio de contraseña revoca TODOS los refresh tokens del usuario (verificado: el refresh viejo queda 401).
+- 12 tests (`test_security_phase17.py`): guard ORM (UPDATE/DELETE → RuntimeError, fila intacta tras rollback), RBAC audit_read, filtros entity/actor/action/fechas, paginación/orden, no-recursión de lecturas, aislamiento cross-company + visión global del superadmin, headers presentes, HSTS solo en production, headers en 429, login fantasma auditado con NULL, revocación por cambio de contraseña.
+
 ### Frontend / UI
 - Paleta fija: #10243A, #2563EB, #10B981, #F5F7FA, #FFFFFF, #1E293B, #64748B, #DC2626. Temas claro/oscuro. Iconos SVG (nunca emojis).
 - Dinero y tasas viajan como string JSON con patrón `^\d+(\.\d{1,6})?$` — nunca float en la API.
@@ -120,9 +130,11 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 10. Router de préstamos fija `payment_date` en cada `PaymentEvent`.
 11. Settlement endpoint usa `_rebuild_view` para incluir pagos.
 12. Estado del archivo temporal `tests/test_dbg.py`: eliminado.
+13. Fase 17: orden de middlewares invertido respecto a la suposición inicial — Starlette `insert(0)` cada middleware en la pila, así que el DEFINIDO ÚLTIMO es la capa MÁS EXTERIOR. `security_headers_middleware` debe definirse después de `rate_limit_middleware` para que los headers cubran las respuestas 429 (falló el test hasta corregirlo).
+14. Fase 17: `test_audit_log_immutable_orm_guard` depende de la fixture `client` (es la que crea las tablas vía startup); sin ella la BD no tiene la tabla `audit_logs`.
 
 ## Entorno
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 132 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9).
+- **Estado actual: 144 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, seguridad Fase 17: 12).

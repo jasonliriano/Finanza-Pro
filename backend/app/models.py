@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from sqlalchemy import (Boolean, Date, DateTime, Enum, ForeignKey, Index,
                         Integer, JSON, Numeric, String, Text,
-                        UniqueConstraint)
+                        UniqueConstraint, event)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -236,6 +236,20 @@ class AuditLog(Base):
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+def _audit_log_immutable(mapper, connection, target):
+    """Guard ORM: la auditoría es append-only (Fase 17).
+
+    Solo el INSERT vía ``deps.audit()`` es legítimo. Cualquier
+    UPDATE/DELETE sobre ``audit_logs`` es un bug o un intento de
+    manipulación y se aborta en tiempo de flush.
+    """
+    raise RuntimeError("audit_logs es inmutable: UPDATE/DELETE prohibido")
+
+
+event.listen(AuditLog, "before_update", _audit_log_immutable)
+event.listen(AuditLog, "before_delete", _audit_log_immutable)
 
 
 class LoanApplication(Base):

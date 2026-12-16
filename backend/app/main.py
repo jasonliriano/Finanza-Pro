@@ -60,13 +60,34 @@ def create_app() -> FastAPI:
                                     content={"detail": "Demasiadas solicitudes"})
         return await call_next(request)
 
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next):
+        """Headers de seguridad en TODA respuesta (Fase 17).
+
+        Starlette inserta cada middleware en la posición 0 de la pila, así
+        que el definido ÚLTIMO queda como capa MÁS EXTERIOR: este cubre
+        también las respuestas 429 generadas por el rate limiting interno.
+        HSTS solo en production (se lee en cada request para poder mutar
+        settings en tests).
+        """
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy",
+                                   "strict-origin-when-cross-origin")
+        if settings.environment == "production":
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains")
+        return response
+
     @app.on_event("startup")
     def _startup() -> None:
         Base.metadata.create_all(engine)
         _seed_superadmin()
 
-    from app.routers import (accounting, applications, auth, clients, collections,
-                             collaterals, investments, loans, users)
+    from app.routers import (accounting, applications, audit, auth, clients,
+                             collections, collaterals, investments, loans, users)
 
     app.include_router(auth.router)
     app.include_router(users.router)
@@ -78,6 +99,7 @@ def create_app() -> FastAPI:
     app.include_router(collaterals.router)
     app.include_router(accounting.router)
     app.include_router(investments.router)
+    app.include_router(audit.router)
 
     @app.get("/api/health")
     def health() -> dict:
