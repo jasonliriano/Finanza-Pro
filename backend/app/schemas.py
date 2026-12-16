@@ -5,7 +5,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Optional
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import (BaseModel, EmailStr, Field, field_validator,
+                      model_validator)
 
 
 class CompanyCreate(BaseModel):
@@ -393,3 +394,110 @@ class CollectionCaseOut(BaseModel):
     resolved_by: str | None
 
     model_config = {"from_attributes": True}
+
+
+# ---------------------------------------------------------------------------
+# Solicitudes digitales de préstamo (Fase 8)
+# ---------------------------------------------------------------------------
+
+
+class PublicApplicationCreate(BaseModel):
+    """Formulario público de solicitud (sin autenticación; se valida vía
+    Company.application_token). El dinero y las tasas viajan como string
+    decimal; la moneda NO se acepta del cliente: se fija desde Company."""
+
+    document_type: str = Field(pattern="^(cedula|rnc)$")
+    document_number: str = Field(min_length=1, max_length=40)
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, max_length=200)  # jurídica
+    phone: str | None = Field(default=None, max_length=30)
+    email: EmailStr | None = None
+    # Condiciones financieras solicitadas
+    product_name: str = Field(min_length=2, max_length=200)
+    amount: str = Field(pattern=_DECIMAL_RE)
+    interest_type: str = Field(
+        pattern="^(flat_init|outstanding|simple_init|compound)$")
+    rate_pct: str = Field(pattern=_DECIMAL_RE)
+    rate_basis: str = Field(pattern="^(annual|periodic|flat_annual)$")
+    periodicity: str = Field(
+        pattern="^(daily|weekly|biweekly|monthly|quarterly|semiannual|annual)$")
+    installments: int = Field(ge=1, le=1200)
+    method: str = Field(
+        pattern="^(french|german|flat_interest_at_maturity|bullet|custom)$")
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def _identity_rules(self) -> "PublicApplicationCreate":
+        # Mismas reglas de identidad fiscal que ClientCreate.
+        if self.document_type == "cedula" and not (self.first_name
+                                                   and self.last_name):
+            raise ValueError("cedula requiere first_name y last_name")
+        if self.document_type == "rnc" and not self.name:
+            raise ValueError("rnc requiere name")
+        return self
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _empty_notes_to_none(cls, v: object):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class ApplicationDecisionIn(BaseModel):
+    """Notas de la decisión (aprobar/rechazar)."""
+
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _empty_notes_to_none(cls, v: object):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class ApplicationOut(BaseModel):
+    id: str
+    company_id: str
+    status: str
+    document_type: str
+    document_number: str
+    first_name: str | None
+    last_name: str | None
+    name: str | None
+    full_name: str
+    phone: str | None
+    email: str | None
+    product_name: str
+    amount: str
+    currency: str
+    interest_type: str
+    rate_pct: str
+    rate_basis: str
+    periodicity: str
+    installments: int
+    method: str
+    notes: str | None
+    created_at: datetime
+    decided_at: datetime | None
+    decided_by: str | None
+    decision_notes: str | None
+    loan_id: str | None
+    client_id: str | None
+
+    @field_validator("amount", "rate_pct", mode="before")
+    @classmethod
+    def _numeric_to_str(cls, v):
+        # SQLAlchemy Numeric devuelve Decimal; el contrato JSON es string.
+        return str(v)
+
+    model_config = {"from_attributes": True}
+
+
+class PublicLinkOut(BaseModel):
+    """Enlace público de solicitudes de la empresa (solo company_admin)."""
+
+    token: str
+    url: str

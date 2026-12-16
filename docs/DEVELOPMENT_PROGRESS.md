@@ -12,9 +12,9 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 4. Clientes | ✅ Completada |
 | 5. Motor financiero | ✅ Completada (43/43 tests de motor) |
 | 6. Préstamos | ✅ Completada (ciclo de vida, pagos, reestructuración, liquidación) |
-| 7. Pagos / Cobranzas | ⏳ Siguiente |
-| 8. Solicitudes digitales | ⏳ Pendiente |
-| 9. Garantías | ⏳ Pendiente |
+| 7. Pagos / Cobranzas | ✅ Completada (mora derivada del motor, casos de cobranza) |
+| 8. Solicitudes digitales | ✅ Completada (enlace público por empresa, aprobación crea Cliente+Loan) |
+| 9. Garantías | ⏳ Siguiente |
 | 10. Contratos PDF | ⏳ Pendiente |
 | 11. Contabilidad doble partida | ⏳ Pendiente |
 | 12. Inversionistas | ⏳ Pendiente |
@@ -56,6 +56,19 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - **Liquidación anticipada**: `early_settlement(sched, as_of=...)` → dict `{capital_balance, interest_pending, late_fees, total_payoff, as_of, lines}`; endpoint usa `_rebuild_view` (con pagos).
 - RBAC: `manager` loan_read/write/approve/restructure + payment_register/collection_manage/accounting_read/investor_read/report_read; `credit_officer` loan_read/write + payment_register (SIN approve/restructure); `cashier`/`collector` solo loan_read + payment_register (collector además collection_manage); `accountant` loan_read + accounting_read/write + report_read.
 
+### Cobranzas (Fase 7)
+- Mora **derivada del motor** (no persistida): endpoint de mora computa días de atraso e importes en tiempo de lectura.
+- `CollectionCase` es la unidad de trabajo del cobrador; máximo UN caso abierto por préstamo (409 al abrir si ya existe o si el préstamo no está activo/en mora); cross-company → 404.
+- RBAC real: `collection_manage` = company_admin, manager, collector (credit_officer NO tiene collection_manage); endpoints de mora usan `loan_read` (cashier/collector pueden ver).
+
+### Solicitudes digitales (Fase 8)
+- `LoanApplication` con identificación del solicitante + condiciones financieras solicitadas; estados pending/approved/rejected.
+- **Enlace público por empresa**: `POST /api/public/applications/{token}` sin autenticación; token = `Company.application_token` (String(32), unique). Token inválido o empresa no activa → 404 (no se filtra estado).
+- La moneda NO se acepta del formulario público: se fija desde `Company.currency` (decisión de seguridad).
+- Aprobación (requiere `loan_approve`; solo company_admin/manager): crea o **reutiliza** Client por UniqueConstraint company+documento (reactiva si fue desactivado) y genera el snapshot de condiciones desde lo solicitado (start_date = fecha de aprobación = desembolso); el Loan nace "pending" y se activa con el flujo estándar. Doble decisión → 409.
+- Validación de identidad fiscal replicada del patrón de clients: cédula exige first_name+last_name, RNC exige name (422 si falta).
+- Lectura de solicitudes: `loan_read` (incluye credit_officer/cashier); decisión: `loan_approve`; enlace público: `company_manage`.
+
 ### Auth / Seguridad (Fase 2)
 - JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
@@ -83,4 +96,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 77 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10 — con suite completa de préstamos).
+- **Estado actual: 100 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, +1 extra de regresión).

@@ -39,6 +39,9 @@ class Company(Base):
     currency: Mapped[str] = mapped_column(String(3), default="DOP")
     status: Mapped[CompanyStatus] = mapped_column(
         Enum(CompanyStatus, native_enum=False), default=CompanyStatus.active)
+    # Token del enlace público de solicitudes digitales (Fase 8).
+    application_token: Mapped[str] = mapped_column(
+        String(32), default=new_id, unique=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     users: Mapped[list["User"]] = relationship(back_populates="company")
@@ -233,3 +236,63 @@ class AuditLog(Base):
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LoanApplication(Base):
+    """Solicitud digital de préstamo (Fase 8).
+
+    Flujo: público → pendiente → (aprobada | rechazada).
+    La aprobación convierte la solicitud en Client + Loan pendiente:
+    el snapshot de condiciones se genera en ese momento desde las
+    condiciones solicitadas, con las reglas de la empresa.
+
+    El solicitante NO es un User: es una entidad financiera ligada a una
+    Company vía application_token (enlace público por empresa).
+    """
+
+    __tablename__ = "loan_applications"
+    __table_args__ = (Index("ix_apps_company", "company_id"),
+                      Index("ix_apps_status", "status"),
+                      Index("ix_apps_document", "document_number"))
+
+    id = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        index=True, nullable=False)
+    status = mapped_column(String(16), nullable=False, default="pending")
+    # Identificación del solicitante
+    document_type = mapped_column(String(10), nullable=False)  # cedula | rnc
+    document_number = mapped_column(String(40), nullable=False)
+    first_name = mapped_column(String(100), nullable=True)
+    last_name = mapped_column(String(100), nullable=True)
+    name = mapped_column(String(200), nullable=True)  # jurídica
+    phone = mapped_column(String(30), nullable=True)
+    email = mapped_column(String(254), nullable=True)
+    # Condiciones financieras solicitadas
+    product_name = mapped_column(String(200), nullable=False)
+    amount = mapped_column(Numeric(18, 2), nullable=False)
+    currency = mapped_column(String(3), nullable=False, default="DOP")
+    interest_type = mapped_column(String(20), nullable=False)
+    rate_pct = mapped_column(Numeric(18, 6), nullable=False)
+    rate_basis = mapped_column(String(20), nullable=False)
+    periodicity = mapped_column(String(20), nullable=False)
+    installments = mapped_column(Integer, nullable=False)
+    method = mapped_column(String(32), nullable=False)
+    notes = mapped_column(Text, nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by = mapped_column(String(32), nullable=True)
+    decision_notes = mapped_column(Text, nullable=True)
+    loan_id = mapped_column(
+        String(32), ForeignKey("loans.id", ondelete="SET NULL"),
+        nullable=True)
+    # Cliente creado/reutilizado al aprobar (trazabilidad solicitud→cliente).
+    client_id = mapped_column(
+        String(32), ForeignKey("clients.id", ondelete="SET NULL"),
+        nullable=True)
+
+    @property
+    def full_name(self) -> str:
+        if self.name:
+            return self.name
+        return f"{self.first_name or ''} {self.last_name or ''}".strip()
