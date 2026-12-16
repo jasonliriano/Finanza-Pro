@@ -66,7 +66,7 @@ def create_app() -> FastAPI:
         _seed_superadmin()
 
     from app.routers import (accounting, applications, auth, clients, collections,
-                             collaterals, loans, users)
+                             collaterals, investments, loans, users)
 
     app.include_router(auth.router)
     app.include_router(users.router)
@@ -77,6 +77,7 @@ def create_app() -> FastAPI:
     app.include_router(applications.router)
     app.include_router(collaterals.router)
     app.include_router(accounting.router)
+    app.include_router(investments.router)
 
     @app.get("/api/health")
     def health() -> dict:

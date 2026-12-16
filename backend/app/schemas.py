@@ -627,3 +627,60 @@ class TrialBalanceRowOut(BaseModel):
     debit: str
     credit: str
     balance: str
+
+
+# --- Inversionistas (Fase 12) ---
+
+class InvestmentCreate(BaseModel):
+    """Aporte de capital. Debe venir investor_user_id o investor_name
+    (exactamente una vía; el router resuelve la otra)."""
+    investor_user_id: str | None = Field(default=None, max_length=32)
+    investor_name: str | None = Field(default=None, min_length=2, max_length=200)
+    amount: str = Field(pattern=_DECIMAL_RE)
+    date: date
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _empty_notes_to_none(cls, v: object):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class InvestmentOut(BaseModel):
+    id: str
+    company_id: str
+    investor_user_id: str | None
+    investor_name: str | None
+    amount: str
+    date: date
+    status: str
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+    withdrawn_at: datetime | None
+    withdrawn_by: str | None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def _numeric_to_str(cls, v):
+        # SQLAlchemy Numeric devuelve Decimal; el contrato JSON es string.
+        return str(v)
+
+    model_config = {"from_attributes": True}
+
+
+class InvestmentSummaryRowOut(BaseModel):
+    investor_user_id: str | None
+    investor_name: str
+    active_amount: str
+    estimated_return: str
+
+
+class InvestmentSummaryOut(BaseModel):
+    total_active: str
+    total_withdrawn: str
+    active_count: int
+    net_interest_income: str
+    rows: List[InvestmentSummaryRowOut]

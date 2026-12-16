@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (Boolean, Date, DateTime, Enum, ForeignKey, Index,
@@ -406,3 +406,43 @@ class JournalLine(Base):
     memo: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     entry: Mapped[JournalEntry] = relationship(back_populates="lines")
+
+
+class Investment(Base):
+    """Aporte de capital de un inversionista (Fase 12).
+
+    Puede ligarse a un usuario de la empresa (investor_user_id) o ser un
+    inversionista externo identificado por nombre (investor_name); el router
+    exige exactamente una de las dos vías. Ciclo de vida: active → withdrawn
+    (retiro de capital, unidireccional). El rendimiento estimado se deriva en
+    lectura (prorrata del ingreso neto por intereses, cuenta 4100) y NO se
+    persiste.
+    """
+
+    __tablename__ = "investments"
+    __table_args__ = (Index("ix_invest_company", "company_id"),
+                       Index("ix_invest_status", "status"),
+                       Index("ix_invest_user", "investor_user_id"),
+                       Index("ix_invest_date", "date"))
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False)
+    investor_user_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True)
+    investor_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    date: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False,
+                                         default="active")
+    # active | withdrawn
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    withdrawn_by: Mapped[str | None] = mapped_column(String(32), nullable=True)

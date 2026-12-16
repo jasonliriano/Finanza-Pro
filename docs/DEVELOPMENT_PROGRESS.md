@@ -17,8 +17,8 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 9. Garantías | ✅ Completada (CRUD ligado a préstamo, ciclo de vida active→released/executed) |
 | 10. Contratos PDF | ✅ Completada (generación server-side con reportlab, desde snapshot firmado) |
 | 11. Contabilidad doble partida | ✅ Completada (libro cuadrado, asientos automáticos de desembolso/cobro, manual, balance de comprobación) |
-| 12. Inversionistas | ⏳ Siguiente |
-| 13. Reportes | ⏳ Pendiente |
+| 12. Inversionistas | ✅ Completada (aportes con usuario o externo, retiro unidireccional, rendimiento estimado por prorrata) |
+| 13. Reportes | ⏳ Siguiente |
 | 14. Notificaciones | ⏳ Pendiente |
 | 15. PWA | ⏳ Pendiente |
 | 16. Superadmin | ✅ Base (registro de empresas, superadmin bootstrap) |
@@ -90,6 +90,14 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Router `app/routers/accounting.py`: plan de cuentas (GET/POST), asientos (GET lista con filtros loan/source, GET detalle, POST manual), balance de comprobación. RBAC: lectura `accounting_read`, asientos manuales `accounting_write` (company_admin y accountant; manager/auditor solo lectura).
 - 9 tests (siembra del plan, asiento de desembolso, asiento de cobro cuadrado, balance de comprobación, manual descuadrado 422, manual cuadrado 201, cuenta duplicada 409, RBAC por rol, aislamiento entre empresas).
 
+### Inversionistas (Fase 12)
+- Modelo `Investment`: aporte de capital por empresa; identidad del inversionista por **usuario** (`investor_user_id` FK users, ondelete SET NULL) o por **nombre externo** (`investor_name`); el router exige exactamente una vía (si viene usuario, el nombre se autocompleta con `full_name`). Amount `Numeric(18,2)` > 0 validado en router (422).
+- Ciclo de vida `active → withdrawn` unidireccional (segundo retiro → 409); sin borrado físico (trazabilidad).
+- **Rendimiento estimado NO se persiste**: se deriva en lectura en `GET /api/investments/summary` como prorrata del ingreso neto por intereses (Σhaber−Σdebe de la cuenta 4100 del libro Fase 11) sobre el capital activo de cada inversionista. Decisión: el libro contable es la fuente de verdad del rendimiento, no cálculos paralelos.
+- RBAC: lectura `investor_read` (company_admin, manager, investor), gestión `investor_manage` (solo company_admin). El rol `investor` solo ve sus propios aportes (filtro por `investor_user_id`); el acceso ajeno devuelve 404 uniforme (no se filtra existencia).
+- Endpoints: POST/GET `/api/investments`, GET `/api/investments/summary`, GET `/api/investments/{id}`, POST `/api/investments/{id}/withdraw`. Auditoría `investment.created` / `investment.withdrawn`.
+- 9 tests (aporte con usuario, externo, sin identidad 422, monto ≤ 0 422, usuario inexistente 404, ciclo de retiro, prorrata 3:1 del resumen, rol investor solo lo suyo, aislamiento entre empresas).
+
 ### Auth / Seguridad (Fase 2)
 - JWT + refresh tokens (SHA-256 en BD); bcrypt rounds=12; TOTP 2FA manual; login 2FA devuelve `access_token=""` + `requires_2fa=True`; lockout 5 fallos/15 min (423).
 - `Permission` enum incluye `loan_read`, `loan_write`, `loan_approve`, `loan_restructure`, `payment_register`, `collection_manage`, etc.
@@ -117,4 +125,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1 (frontend pendiente).
 - Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 123 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9).
+- **Estado actual: 132 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9).
