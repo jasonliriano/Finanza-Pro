@@ -41,6 +41,9 @@ COPY --chown=finanza:finanza --from=frontend /build/dist /app/frontend/dist
 
 # WORKDIR/COPY anteriores dejan /app/backend como root:root; el usuario
 # `finanza` necesita escribir ahí (SQLite por defecto: ./finanza.db).
+# Fase 25: ./uploads (imágenes de empresa/garantías) también es del usuario
+# `finanza`; en compose se monta un volumen nombrado encima.
+RUN mkdir -p /app/backend/uploads
 RUN chown -R finanza:finanza /app
 
 USER finanza

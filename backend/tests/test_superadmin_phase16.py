@@ -30,7 +30,7 @@ def _set_status(client, headers: dict, company_id: str, new_status: str):
 def _public_payload() -> dict:
     return {
         "document_type": "cedula",
-        "document_number": "001-7654321-9",
+        "document_number": "00176543219",
         "first_name": "Ana",
         "last_name": "Gómez",
         "phone": "809-555-0200",

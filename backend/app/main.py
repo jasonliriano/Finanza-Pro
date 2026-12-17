@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 
 from app.config import settings
-from app.db import engine, SessionLocal
+from app.db import engine, SessionLocal, ensure_columns
 from app.deps import client_ip
 from app.models import Base, Company, User, UserRole
 from app.security import hash_password
@@ -135,13 +135,15 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     def _startup() -> None:
         Base.metadata.create_all(engine)
+        ensure_columns(engine)  # ALTER idempotente para BDs existentes (Fase 25)
         _seed_superadmin()
         _backfill_charts()
 
     from app.routers import (accounting, applications, audit, auth,
                              clients, collections, collaterals,
-                             financial_settings, investments, loans,
-                             notifications, portal, pwa, reports, users)
+                             company, files, financial_settings,
+                             investments, loans, notifications, portal,
+                             pwa, reports, users)
 
     app.include_router(auth.router)
     app.include_router(users.router)
@@ -157,6 +159,8 @@ def create_app() -> FastAPI:
     app.include_router(reports.router)
     app.include_router(notifications.router)
     app.include_router(financial_settings.router)
+    app.include_router(company.router)
+    app.include_router(files.router)
     app.include_router(portal.router)
     app.include_router(pwa.router)
 

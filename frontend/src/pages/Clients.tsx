@@ -11,8 +11,8 @@ import { useAction, useFetch } from '../hooks'
 import { useAuth as useAuthCtx } from '../auth/AuthContext'
 import { fmtDate, shortId } from '../format'
 import {
-  Badge, Button, EmptyState, ErrorBox, Field, Input, Modal, OkBox, PageHeader,
-  Select, Table, Td, useConfirm,
+  Badge, Button, DigitsInput, EmptyState, ErrorBox, Field, Input, Modal, OkBox, PageHeader,
+  PhoneInput, Select, Table, Td, useConfirm,
 } from '../components/ui'
 import { IconPencil, IconPlus, IconSearch, IconTrash } from '../components/icons'
 
@@ -212,9 +212,9 @@ export default function ClientsPage() {
                   <option value="rnc">RNC (jurídica)</option>
                 </Select>
               </Field>
-              <Field label="Número de documento">
-                <Input
-                  required value={form.document_number}
+              <Field label="Número de documento" hint="Solo dígitos">
+                <DigitsInput
+                  required maxLength={40} value={form.document_number}
                   onChange={(e) => setForm({ ...form, document_number: e.target.value })}
                   disabled={editing !== null}
                 />
@@ -244,7 +244,7 @@ export default function ClientsPage() {
               </Field>
             )}
             <Field label="Teléfono">
-              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <PhoneInput value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </Field>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => { setCreating(false); setEditing(null) }}>

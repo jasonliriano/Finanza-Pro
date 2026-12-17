@@ -43,6 +43,11 @@ services:
       # Trade-off: el acceso directo a :8000 permitiría falsificar XFF
       # (ver docs/DEPLOYMENT.md).
       FP_TRUST_X_FORWARDED_FOR: "true"
+      # Fase 25: imágenes subidas (logo de empresa, garantías) en un volumen
+      # nombrado, persistente entre reconstrucciones de imagen.
+      FP_UPLOAD_DIR: /app/backend/uploads
+    volumes:
+      - uploads:/app/backend/uploads
     ports:
       - "8000:8000"
     depends_on:
@@ -79,3 +84,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:

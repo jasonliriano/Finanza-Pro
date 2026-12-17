@@ -37,6 +37,14 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     rate_limit_per_minute: int = 120
     max_upload_bytes: int = 10 * 1024 * 1024
+    # Fotos de garantía por solicitud/subida (Fase 25).
+    max_collateral_images: int = 6
+
+    # Fase 25: directorio de archivos subidos (logo de empresa, imágenes de
+    # garantías), con scope por empresa en subdirectorios. Ruta relativa al
+    # CWD del proceso (en dev: backend/). Fijar FP_UPLOAD_DIR en producción
+    # y montar un volumen persistente (ver docker-compose.yml).
+    upload_dir: str = "./uploads"
 
     # P0.3 (Fase 23): el rate limiting usa request.client.host (IP del peer)
     # salvo que esto esté activo, en cuyo caso se confía en la primera IP de

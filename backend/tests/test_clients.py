@@ -9,7 +9,7 @@ def _headers(token: str) -> dict:
 def test_client_crud_flow(client, company_a):
     h = _headers(company_a["access_token"])
     r = client.post("/api/clients", headers=h, json={
-        "document_type": "cedula", "document_number": "001-1234567-8",
+        "document_type": "cedula", "document_number": "00112345678",
         "first_name": "Juan", "last_name": "Pérez",
         "phone": "809-555-0100",
     })
@@ -37,7 +37,7 @@ def test_client_crud_flow(client, company_a):
 
 def test_client_duplicate_document_rejected(client, company_a):
     h = _headers(company_a["access_token"])
-    body = {"document_type": "cedula", "document_number": "001-9999999-1",
+    body = {"document_type": "cedula", "document_number": "00199999991",
             "first_name": "Ana", "last_name": "Gómez"}
     assert client.post("/api/clients", headers=h, json=body).status_code == 201
     r = client.post("/api/clients", headers=h, json=body)
@@ -47,10 +47,10 @@ def test_client_duplicate_document_rejected(client, company_a):
 def test_client_search_by_name_and_document(client, company_a):
     h = _headers(company_a["access_token"])
     client.post("/api/clients", headers=h, json={
-        "document_type": "cedula", "document_number": "402-0000001-0",
+        "document_type": "cedula", "document_number": "40200000010",
         "first_name": "Carmen", "last_name": "Ramírez"})
     client.post("/api/clients", headers=h, json={
-        "document_type": "cedula", "document_number": "402-0000002-0",
+        "document_type": "cedula", "document_number": "40200000020",
         "first_name": "Luis", "last_name": "Almonte"})
     r = client.get("/api/clients?q=carmen", headers=h)
     assert r.status_code == 200
@@ -61,7 +61,7 @@ def test_client_search_by_name_and_document(client, company_a):
 def test_client_isolated_between_companies(client, company_a, company_b):
     ha, hb = _headers(company_a["access_token"]), _headers(company_b["access_token"])
     r = client.post("/api/clients", headers=ha, json={
-        "document_type": "cedula", "document_number": "001-7777777-7",
+        "document_type": "cedula", "document_number": "00177777777",
         "first_name": "Solo", "last_name": "EmpresaA"})
     assert r.status_code == 201
     cid = r.json()["id"]
@@ -73,7 +73,7 @@ def test_client_isolated_between_companies(client, company_a, company_b):
 def test_client_rnc_flow(client, company_a):
     h = _headers(company_a["access_token"])
     r = client.post("/api/clients", headers=h, json={
-        "document_type": "rnc", "document_number": "1-30-00000-1",
+        "document_type": "rnc", "document_number": "13000000001",
         "name": "Comercialora SRL", "phone": "809-555-2222"})
     assert r.status_code == 201
     assert r.json()["document_type"] == "rnc"

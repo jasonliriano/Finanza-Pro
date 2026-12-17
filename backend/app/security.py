@@ -41,9 +41,20 @@ def _encode(payload: dict, expires_delta: timedelta) -> str:
     return jwt.encode(data, settings.secret_key, algorithm=settings.jwt_algorithm)
 
 
-def create_access_token(user_id: str, company_id: str | None, role: str) -> str:
-    return _encode({"sub": user_id, "cid": company_id, "role": role,
-                    "typ": "access"},
+def create_access_token(user_id: str, company_id: str | None, role: str,
+                        imp_company_id: str | None = None) -> str:
+    """Emite el JWT de acceso.
+
+    ``imp_company_id`` (claim ``imp``) solo lo usa el endpoint de suplantación
+    (Fase 28): marca la empresa objetivo de la sesión. ``get_current_user``
+    valida la claim contra BD — nunca se confía en las claims de rol/cid por
+    sí solas.
+    """
+    payload = {"sub": user_id, "cid": company_id, "role": role,
+               "typ": "access"}
+    if imp_company_id is not None:
+        payload["imp"] = imp_company_id
+    return _encode(payload,
                    timedelta(minutes=settings.access_token_expire_minutes))
 
 

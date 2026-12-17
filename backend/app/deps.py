@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.config import settings
 from app.db import get_db
+from app.models import UserRole
 from app.rbac import Permission, has_permission
 from app.security import decode_access_token
 
@@ -60,8 +61,44 @@ def get_current_user(
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="Usuario inactivo o inexistente")
+    imp_company_id = payload.get("imp")
+    if imp_company_id is not None:
+        return _impersonation_view(db, user, imp_company_id)
     _assert_company_active(db, user)
     return user
+
+
+def _impersonation_view(db: Session, superadmin: models.User,
+                        imp_company_id: str) -> models.User:
+    """Fase 28: vista transitoria company-admin durante la suplantación.
+
+    La claim ``imp`` solo la emite el endpoint de suplantación (y la rama de
+    refresh con alcance). Aquí se valida contra BD —no se confía en las
+    claims—: el ``sub`` debe seguir siendo un superadmin activo y la empresa
+    objetivo debe existir y estar activa. Se devuelve una instancia
+    TRANSITORIA (no pertenece a la sesión: cualquier mutación sobre ella se
+    descarta) con ``company_id``=objetivo y ``role``=company_admin, de modo
+    que TODOS los routers existentes aplican scoping y RBAC sin cambios.
+    """
+    if superadmin.role != UserRole.superadmin:
+        # El rol del sub cambió tras emitirse el token: la suplantación ya
+        # no es válida. Mismo mensaje que un usuario inactivo (sin pista).
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Usuario inactivo o inexistente")
+    company = db.get(models.Company, imp_company_id)
+    if company is None or company.status != models.CompanyStatus.active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Empresa suspendida o cerrada")
+    return models.User(
+        id=superadmin.id,
+        company_id=company.id,
+        email=superadmin.email,
+        password_hash=superadmin.password_hash,
+        full_name=superadmin.full_name,
+        role=UserRole.company_admin,
+        is_active=True,
+        totp_enabled=False,
+    )
 
 
 def _assert_company_active(db: Session, user: models.User) -> None:

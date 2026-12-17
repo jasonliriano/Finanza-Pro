@@ -10,14 +10,17 @@ trazabilidad; las consultas de listado lo excluyen.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import (APIRouter, Depends, File, HTTPException, Request,
+                     UploadFile, status)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import deps, models, schemas
+from app.config import settings
 from app.db import get_db
 from app.models import utcnow
 from app.rbac import Permission
+from app.services import files as files_svc
 
 router = APIRouter(prefix="/api", tags=["collaterals"])
 
@@ -191,3 +194,98 @@ def execute_collateral(collateral_id: str, request: Request,
     db.commit()
     db.refresh(col)
     return col
+
+
+# ---------------------------------------------------------------------------
+# Fotos de garantía del staff (Fase 25): el proveedor adjunta imágenes
+# documentales a cada garantía (mismo validador que el portal: MIME +
+# magic bytes en ``services.files``). Aislamiento por empresa vía los
+# helpers de loan/collateral existentes; cross-company → 404.
+# ---------------------------------------------------------------------------
+
+
+def _get_collateral_of_loan(db: Session, user: models.User,
+                            loan_id: str, collateral_id: str) -> models.Collateral:
+    col = _get_collateral(db, user, collateral_id)
+    if col.loan_id != loan_id:
+        # La garantía existe pero no pertenece a ese préstamo: no se
+        # confirma su existencia (mismo patrón de aislamiento 404).
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            "Garantía no encontrada")
+    return col
+
+
+@router.get("/loans/{loan_id}/collaterals/{collateral_id}/images",
+            response_model=list[schemas.FileMetaOut],
+            dependencies=[Depends(deps.require_permission(Permission.loan_read))])
+def list_collateral_images(loan_id: str, collateral_id: str,
+                           db: Session = Depends(get_db),
+                           user: models.User = Depends(deps.get_current_user)):
+    _get_collateral_of_loan(db, user, loan_id, collateral_id)
+    rows = db.scalars(
+        select(models.CompanyFile).where(
+            models.CompanyFile.company_id == user.company_id,
+            models.CompanyFile.kind == models.FileKind.collateral_image,
+            models.CompanyFile.collateral_id == collateral_id,
+        ).order_by(models.CompanyFile.created_at)
+    ).all()
+    return list(rows)
+
+
+@router.post("/loans/{loan_id}/collaterals/{collateral_id}/images",
+             response_model=list[schemas.FileMetaOut],
+             status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(deps.require_permission(Permission.loan_write))])
+async def upload_collateral_images(
+        loan_id: str, collateral_id: str, request: Request,
+        files: list[UploadFile] = File(...),
+        db: Session = Depends(get_db),
+        user: models.User = Depends(deps.get_current_user)):
+    """Adjunta hasta ``settings.max_collateral_images`` fotos a una garantía."""
+    _get_collateral_of_loan(db, user, loan_id, collateral_id)
+    uploaded = [f for f in files if f is not None]
+    if len(uploaded) > settings.max_collateral_images:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Máximo {settings.max_collateral_images} imágenes por subida")
+
+    saved = []
+    for f in uploaded:
+        content = await f.read()
+        asset = files_svc.save_image(
+            db, company_id=user.company_id,
+            kind=models.FileKind.collateral_image,
+            filename=f.filename, content=content,
+            content_type=f.content_type, collateral_id=collateral_id)
+        saved.append(asset)
+    deps.audit(db, user, "collateral.images_upload", entity="collateral",
+               entity_id=collateral_id,
+               detail=f"{len(saved)} imagenes", ip_address=_ip(request))
+    db.commit()
+    return saved
+
+
+@router.delete("/loans/{loan_id}/collaterals/{collateral_id}/images/{asset_id}",
+               status_code=status.HTTP_204_NO_CONTENT,
+               dependencies=[Depends(deps.require_permission(Permission.loan_write))])
+def delete_collateral_image(loan_id: str, collateral_id: str, asset_id: str,
+                            request: Request,
+                            db: Session = Depends(get_db),
+                            user: models.User = Depends(deps.get_current_user)):
+    _get_collateral_of_loan(db, user, loan_id, collateral_id)
+    asset = db.scalar(
+        select(models.CompanyFile).where(
+            models.CompanyFile.id == asset_id,
+            models.CompanyFile.company_id == user.company_id,
+            models.CompanyFile.kind == models.FileKind.collateral_image,
+            models.CompanyFile.collateral_id == collateral_id,
+        )
+    )
+    if asset is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            "Imagen no encontrada")
+    files_svc.delete_asset(db, asset)
+    deps.audit(db, user, "collateral.image_deleted", entity="collateral",
+               entity_id=collateral_id, detail=asset_id,
+               ip_address=_ip(request))
+    db.commit()

@@ -5,14 +5,16 @@
  */
 import { useState } from 'react'
 import { api } from '../api/client'
-import type { CompanyOut, PlatformMetrics, SuperUserOut } from '../api/types'
+import type { CompanyOut, PlatformMetrics, SuperUserOut, TokenPair } from '../api/types'
 import { useAction, useFetch } from '../hooks'
 import { shortId } from '../format'
 import {
   Badge, Button, EmptyState, ErrorBox, Field, Input, Modal, Select, Table, Td,
-  enumLabel,
+  enumLabel, useConfirm,
 } from '../components/ui'
 import { IconPlus } from '../components/icons'
+import { beginImpersonation } from '../auth/impersonation'
+import { purgeApiCache } from '../pwa'
 
 const COMPANY_STATUSES = ['active', 'suspended', 'closed'] as const
 
@@ -22,6 +24,7 @@ export default function PlatformPage() {
   const [companyFilter, setCompanyFilter] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [statusError, setStatusError] = useState<string | null>(null)
+  const confirm = useConfirm()
 
   const users = useFetch<SuperUserOut[]>(
     companyFilter ? `/api/superadmin/users?company_id=${companyFilter}` : '/api/superadmin/users',
@@ -39,6 +42,34 @@ export default function PlatformPage() {
     } catch (e) {
       setStatusError(e instanceof Error ? e.message : String(e))
     }
+  }
+
+  // Fase 28: el superadmin abre el panel de una empresa como company_admin.
+  // Los tokens propios se respaldan en localStorage (beginImpersonation) y
+  // la app se recarga para que AuthContext re-resuelva la identidad
+  // transitoria; el banner de Layout.tsx ofrece salir.
+  function impersonate(c: CompanyOut) {
+    confirm.ask({
+      title: 'Suplantar empresa',
+      message: `Verás el panel de "${c.name}" como administrador de esa empresa: los cambios que realices afectan sus datos reales. ¿Continuar?`,
+      confirmLabel: 'Suplantar',
+      onConfirm: async () => {
+        try {
+          const pair = await api<TokenPair>('/api/superadmin/impersonate', {
+            method: 'POST',
+            body: { company_id: c.id },
+          })
+          purgeApiCache()
+          beginImpersonation(
+            { id: c.id, name: c.name },
+            { access_token: pair.access_token, refresh_token: pair.refresh_token },
+          )
+          window.location.href = '/'
+        } catch (e) {
+          setStatusError(e instanceof Error ? e.message : String(e))
+        }
+      },
+    })
   }
 
   return (
@@ -83,10 +114,20 @@ export default function PlatformPage() {
                 <Td>{c.currency}</Td>
                 <Td><Badge value={c.status} /></Td>
                 <Td>
-                  <Select className="w-36" value={c.status}
-                    onChange={(e) => setStatus(c, e.target.value)}>
-                    {COMPANY_STATUSES.map((s) => <option key={s} value={s}>{enumLabel(s)}</option>)}
-                  </Select>
+                  <div className="flex items-center gap-2">
+                    <Select className="w-36" value={c.status}
+                      onChange={(e) => setStatus(c, e.target.value)}>
+                      {COMPANY_STATUSES.map((s) => <option key={s} value={s}>{enumLabel(s)}</option>)}
+                    </Select>
+                    {/* Fase 28: suplantación — solo empresas activas. */}
+                    <Button variant="secondary" disabled={c.status !== 'active'}
+                      title={c.status !== 'active'
+                        ? 'La empresa debe estar activa para abrir su panel'
+                        : 'Abrir el panel de esta empresa como administrador'}
+                      onClick={() => impersonate(c)}>
+                      Abrir panel
+                    </Button>
+                  </div>
                 </Td>
               </tr>
             ))}
@@ -130,6 +171,7 @@ export default function PlatformPage() {
         <CompanyModal onClose={() => setCreateOpen(false)}
           onDone={() => { setCreateOpen(false); companies.reload(); metrics.reload() }} />
       )}
+      {confirm.dialog}
     </div>
   )
 }

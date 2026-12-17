@@ -63,7 +63,7 @@ def _settle_expired_code(code: str, when: datetime) -> None:
 def _portal_application(**overrides) -> dict:
     base = {
         "document_type": "cedula",
-        "document_number": "001-2468101-3",
+        "document_number": "00124681013",
         "first_name": "Ana",
         "last_name": "Gómez",
         "phone": "809-555-0200",

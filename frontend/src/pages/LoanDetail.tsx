@@ -1,13 +1,13 @@
 /**
  * Detalle de préstamo: estado vivo derivado del motor, tabla de amortización,
- * colaterales, pago extraordinario/ordinario, reestructuración, liquidación
- * y descarga del contrato PDF.
+ * colaterales (+ fotos Fase 25), pago extraordinario/ordinario,
+ * reestructuración, liquidación y descarga del contrato PDF.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, apiBlob } from '../api/client'
-import type { CollateralOut, LoanOut, LoanStatusOut, SettlementOut } from '../api/types'
+import { api, apiBlob, apiForm } from '../api/client'
+import type { CollateralOut, FileMetaOut, LoanOut, LoanStatusOut, PaymentOut, SettlementOut } from '../api/types'
 import { useAction, useFetch } from '../hooks'
 import { useAuth as useAuthCtx } from '../auth/AuthContext'
 import { fmtDate, fmtMoney, isValidMoneyInput, shortId, today } from '../format'
@@ -16,6 +16,9 @@ import {
   Table, Td, enumLabel, useConfirm,
 } from '../components/ui'
 import { IconDownload, IconPlus } from '../components/icons'
+import {
+  ALLOWED_IMAGE_TYPES, CollateralImageGrid, MAX_IMAGES, MAX_IMAGE_BYTES,
+} from '../components/CollateralImages'
 
 const METHODS = ['cash', 'transfer', 'check', 'card', 'savings'] as const
 
@@ -26,12 +29,18 @@ export default function LoanDetailPage() {
   const [payOpen, setPayOpen] = useState(false)
   const [restructureOpen, setRestructureOpen] = useState(false)
   const [colOpen, setColOpen] = useState(false)
+  // Fase 25: garantía cuya fotos se están administrando (modal).
+  const [imagesFor, setImagesFor] = useState<CollateralOut | null>(null)
 
   const loan = useFetch<LoanOut>(id ? `/api/loans/${id}` : null)
   const status = useFetch<LoanStatusOut>(id ? `/api/loans/${id}/status` : null)
   const settlement = useFetch<SettlementOut>(id ? `/api/loans/${id}/settlement` : null)
   const collaterals = useFetch<CollateralOut[]>(
     id && loan.data ? `/api/loans/${id}/collaterals` : null,
+  )
+  // Fase 5: pagos registrados (alimenta los botones de recibo PDF).
+  const payments = useFetch<PaymentOut[]>(
+    id && loan.data ? `/api/loans/${id}/payments` : null,
   )
 
   async function downloadContract() {
@@ -40,6 +49,17 @@ export default function LoanDetailPage() {
     const a = document.createElement('a')
     a.href = url
     a.download = `contrato-${shortId(id)}.pdf`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  /** Fase 5: descarga genérica de documentos informativos en PDF. */
+  async function downloadPdf(path: string, filename: string) {
+    const blob = await apiBlob(path)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -64,6 +84,16 @@ export default function LoanDetailPage() {
           {loan.data && <Badge value={loan.data.status} />}
           <Button variant="secondary" onClick={downloadContract}>
             <IconDownload className="mr-1 inline h-4 w-4" /> Contrato PDF
+          </Button>
+          <Button variant="secondary"
+            onClick={() => downloadPdf(`/api/loans/${id}/certificate.pdf`,
+              `certificado-${shortId(id)}.pdf`)}>
+            <IconDownload className="mr-1 inline h-4 w-4" /> Certificado
+          </Button>
+          <Button variant="secondary"
+            onClick={() => downloadPdf(`/api/loans/${id}/balance-letter.pdf`,
+              `carta-saldo-${shortId(id)}.pdf`)}>
+            <IconDownload className="mr-1 inline h-4 w-4" /> Carta de saldo
           </Button>
           {can('loan_approve') && loan.data?.status === 'pending' && (
             <ApproveButton loanId={id} onDone={loan.reload} />
@@ -135,6 +165,35 @@ export default function LoanDetailPage() {
         </div>
       )}
 
+      {/* Fase 5: pagos registrados del préstamo; cada uno descargable
+          como recibo PDF. */}
+      {payments.error && <ErrorBox message={payments.error} />}
+      {payments.data && payments.data.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+          <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-navy dark:border-slate-700 dark:text-slate-100">
+            Pagos
+          </h2>
+          <Table headers={['Fecha', 'Monto', 'Método', 'Notas', 'Recibo']}>
+            {payments.data.map((p) => (
+              <tr key={p.id} className="border-t border-slate-50 hover:bg-paper">
+                <Td>{fmtDate(p.payment_date)}</Td>
+                <Td num>{fmtMoney(p.amount)}</Td>
+                <Td>{enumLabel(p.method)}</Td>
+                <Td>{p.notes ?? '—'}</Td>
+                <Td>
+                  <Button variant="ghost"
+                    onClick={() => downloadPdf(
+                      `/api/loans/${id}/payments/${p.id}/receipt.pdf`,
+                      `recibo-${shortId(p.id)}.pdf`)}>
+                    <IconDownload className="mr-1 inline h-4 w-4" /> Recibo
+                  </Button>
+                </Td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      )}
+
       <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-700">
           <h2 className="text-sm font-semibold text-navy dark:text-slate-100">Colaterales</h2>
@@ -158,31 +217,35 @@ export default function LoanDetailPage() {
                 <Td num>{c.estimated_value ? fmtMoney(c.estimated_value) : '—'}</Td>
                 <Td><Badge value={c.status} /></Td>
                 <Td>
-                  {c.status === 'active' && can('loan_write') && (
-                    <div className="flex gap-2">
-                      <Button variant="ghost" onClick={() =>
-                        confirm.ask({
-                          title: 'Liberar colateral',
-                          message: '¿Liberar este colateral? Quedará registrado como "Liberado" y sin efecto garantizador.',
-                          confirmLabel: 'Liberar',
-                          onConfirm: () =>
-                            api(`/api/collaterals/${c.id}/release`, { method: 'POST' })
-                              .then(collaterals.reload),
-                        })
-                      }>Liberar</Button>
-                      <Button variant="danger" onClick={() =>
-                        confirm.ask({
-                          title: 'Ejecutar colateral',
-                          message: '¿Ejecutar este colateral? La acción queda auditada y no se puede deshacer.',
-                          confirmLabel: 'Ejecutar',
-                          danger: true,
-                          onConfirm: () =>
-                            api(`/api/collaterals/${c.id}/execute`, { method: 'POST' })
-                              .then(collaterals.reload),
-                        })
-                      }>Ejecutar</Button>
-                    </div>
-                  )}
+                  <div className="flex gap-2">
+                    {/* Fase 25: visor/gestor de fotos de esta garantía. */}
+                    <Button variant="ghost" onClick={() => setImagesFor(c)}>Fotos</Button>
+                    {c.status === 'active' && can('loan_write') && (
+                      <>
+                        <Button variant="ghost" onClick={() =>
+                          confirm.ask({
+                            title: 'Liberar colateral',
+                            message: '¿Liberar este colateral? Quedará registrado como "Liberado" y sin efecto garantizador.',
+                            confirmLabel: 'Liberar',
+                            onConfirm: () =>
+                              api(`/api/collaterals/${c.id}/release`, { method: 'POST' })
+                                .then(collaterals.reload),
+                          })
+                        }>Liberar</Button>
+                        <Button variant="danger" onClick={() =>
+                          confirm.ask({
+                            title: 'Ejecutar colateral',
+                            message: '¿Ejecutar este colateral? La acción queda auditada y no se puede deshacer.',
+                            confirmLabel: 'Ejecutar',
+                            danger: true,
+                            onConfirm: () =>
+                              api(`/api/collaterals/${c.id}/execute`, { method: 'POST' })
+                                .then(collaterals.reload),
+                          })
+                        }>Ejecutar</Button>
+                      </>
+                    )}
+                  </div>
                 </Td>
               </tr>
             ))}
@@ -192,7 +255,7 @@ export default function LoanDetailPage() {
 
       {payOpen && (
         <PaymentModal loanId={id} onClose={() => setPayOpen(false)}
-          onDone={() => { setPayOpen(false); status.reload(); settlement.reload() }} />
+          onDone={() => { setPayOpen(false); status.reload(); settlement.reload(); payments.reload() }} />
       )}
       {restructureOpen && (
         <RestructureModal loanId={id} onClose={() => setRestructureOpen(false)}
@@ -201,6 +264,10 @@ export default function LoanDetailPage() {
       {colOpen && (
         <CollateralModal loanId={id} onClose={() => setColOpen(false)}
           onDone={() => { setColOpen(false); collaterals.reload() }} />
+      )}
+      {imagesFor && (
+        <CollateralImagesModal loanId={id} collateral={imagesFor}
+          canWrite={can('loan_write')} onClose={() => setImagesFor(null)} />
       )}
       {confirm.dialog}
     </div>
@@ -396,6 +463,98 @@ function CollateralModal({ loanId, onClose, onDone }: {
           <Button variant="secondary" onClick={onClose}>Cancelar</Button>
           <Button busy={action.busy} onClick={submit}>Guardar</Button>
         </div>
+      </div>
+    </Modal>
+  )
+}
+
+/**
+ * Fase 25 — fotos adjuntas a una garantía: listar (GET), subir
+ * (POST multipart, campo "files") y eliminar (DELETE). El borrado exige
+ * confirmación; la subida respeta el límite de imágenes por garantía.
+ */
+function CollateralImagesModal({ loanId, collateral, canWrite, onClose }: {
+  loanId: string
+  collateral: CollateralOut
+  canWrite: boolean
+  onClose: () => void
+}) {
+  const images = useFetch<FileMetaOut[]>(
+    `/api/loans/${loanId}/collaterals/${collateral.id}/images`,
+  )
+  const confirm = useConfirm()
+  const action = useAction()
+  const [warn, setWarn] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const remaining = MAX_IMAGES - (images.data?.length ?? 0)
+
+  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(e.target.files ?? [])
+    if (fileRef.current) fileRef.current.value = ''
+    if (picked.length === 0) return
+    const accepted: File[] = []
+    let rejected = 0
+    for (const f of picked) {
+      if (!ALLOWED_IMAGE_TYPES.includes(f.type) || f.size > MAX_IMAGE_BYTES) {
+        rejected++
+        continue
+      }
+      accepted.push(f)
+    }
+    const batch = accepted.slice(0, Math.max(remaining, 0))
+    if (batch.length === 0) {
+      setWarn(rejected > 0
+        ? 'Ninguna imagen cumple los requisitos (JPEG/PNG/WebP, máx. 10 MB por archivo).'
+        : `Esta garantía ya alcanzó el límite de ${MAX_IMAGES} imágenes.`)
+      return
+    }
+    const dropped = accepted.length - batch.length + rejected
+    setWarn(dropped > 0
+      ? `Solo se subirán ${batch.length} imagen(es); límite de ${MAX_IMAGES} por garantía`
+        + (rejected > 0 ? ` y ${rejected} descartada(s) por tipo/tamaño.` : '.')
+      : null)
+    action.run(async () => {
+      const fd = new FormData()
+      batch.forEach((f) => fd.append('files', f))
+      await apiForm<unknown>(`/api/loans/${loanId}/collaterals/${collateral.id}/images`, fd)
+      images.reload()
+    })
+  }
+
+  function onDelete(asset: FileMetaOut) {
+    confirm.ask({
+      title: 'Eliminar imagen',
+      message: '¿Eliminar esta imagen de la garantía? La acción queda auditada y no se puede deshacer.',
+      confirmLabel: 'Eliminar',
+      danger: true,
+      onConfirm: () =>
+        api(`/api/loans/${loanId}/collaterals/${collateral.id}/images/${asset.id}`,
+            { method: 'DELETE' })
+          .then(images.reload),
+    })
+  }
+
+  return (
+    <Modal title={`Fotos — ${enumLabel(collateral.type)}`} onClose={onClose}>
+      <div className="space-y-3">
+        {action.error && <ErrorBox message={action.error} />}
+        {images.error && <ErrorBox message={images.error} />}
+        {images.loading && <p className="text-sm text-slate2">Cargando…</p>}
+        {canWrite && (
+          <Field label="Adjuntar imágenes"
+            hint={`JPEG/PNG/WebP de hasta 10 MB; máx. ${MAX_IMAGES} por garantía`}>
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp"
+              multiple disabled={remaining <= 0} onChange={onPick}
+              className="block w-full text-sm text-slate2 file:mr-3 file:rounded-md file:border-0 file:bg-brand file:px-3 file:py-1.5 file:text-white" />
+          </Field>
+        )}
+        {warn && <p className="text-sm text-danger">{warn}</p>}
+        {images.data && (
+          <CollateralImageGrid assets={images.data}
+            onDelete={canWrite ? onDelete : undefined}
+            emptyLabel="Esta garantía no tiene imágenes" />
+        )}
       </div>
     </Modal>
   )

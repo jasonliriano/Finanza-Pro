@@ -42,6 +42,15 @@ class Company(Base):
     # Token del enlace público de solicitudes digitales (Fase 8).
     application_token: Mapped[str] = mapped_column(
         String(32), default=new_id, unique=True, nullable=False)
+    # Fase 25: perfil/contacto de la empresa (marca de los PDFs y del
+    # portal). Nullable: empresas existentes no tienen estos datos hasta
+    # que el company_admin los complete en el panel.
+    phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    address: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    website: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Fase 25: id del CompanyFile del logo (kind=company_logo); NULL = sin logo.
+    logo_asset_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     users: Mapped[list["User"]] = relationship(back_populates="company")
@@ -92,6 +101,10 @@ class RefreshToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Fase 28 (suplantación): NULL = token propio del usuario. Con valor, el
+    # token pertenece a la sesión de suplantación de ESE empresa (user_id es
+    # el superadmin). ensure_columns añade la columna a BDs existentes.
+    impersonated_company_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -293,6 +306,13 @@ class LoanApplication(Base):
     installments = mapped_column(Integer, nullable=False)
     method = mapped_column(String(32), nullable=False)
     notes = mapped_column(Text, nullable=True)
+    # Fase 3 (Fase 25): garantía opcional elegida por el solicitante. Al
+    # aprobar la solicitud se materializa como Collateral (active) y se
+    # re-vinculan las fotos subidas desde el portal (CompanyFile).
+    collateral_type = mapped_column(String(32), nullable=True)
+    collateral_description = mapped_column(Text, nullable=True)
+    collateral_value = mapped_column(Numeric(18, 2), nullable=True)
+    collateral_reference = mapped_column(String(200), nullable=True)
     created_at = mapped_column(DateTime(timezone=True), default=utcnow)
     decided_at = mapped_column(DateTime(timezone=True), nullable=True)
     decided_by = mapped_column(String(32), nullable=True)
@@ -566,6 +586,46 @@ class CompanyFinancialSettings(Base):
         DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class FileKind(str, enum.Enum):
+    """Tipos de archivo adjunto almacenados en disco (Fase 25)."""
+    collateral_image = "collateral_image"  # fotos de garantías (Fase 3)
+    company_logo = "company_logo"           # logo de la empresa (Fase 25)
+
+
+class CompanyFile(Base):
+    """Metadato de un archivo almacenado en disco local (Fase 25).
+
+    El binario vive en ``settings.upload_dir/<company_id>/<stored_name>``;
+    esta tabla guarda el metadato para servirlo solo vía API autenticada con
+    aislamiento por empresa (nunca se expone la ruta del disco). Los
+    enlaces opcionales ``application_id``/``collateral_id`` permiten
+    controlar la propiedad más fina que el aislamiento de empresa (p. ej.
+    un cliente del portal solo ve las imágenes de SU préstamo).
+    """
+    __tablename__ = "company_files"
+    __table_args__ = (
+        Index("ix_company_files_company_kind", "company_id", "kind"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False)
+    kind: Mapped[FileKind] = mapped_column(
+        Enum(FileKind, native_enum=False), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Nombre aleatorio en disco (inalterable por enumeración de rutas).
+    stored_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Nombre original del archivo (Informativo; se sanea al guardar).
+    original_name: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    # Enlaces opcionales para control de propiedad fino (Fase 3).
+    application_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    collateral_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
 
 
 class InviteCode(Base):

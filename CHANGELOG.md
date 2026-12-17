@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.2.0 — Fase 25: restructuración de portales, garantías con imágenes, PDFs e impersonación (2026-12-17)
+
+Restauración integral de los portales cliente y proveedor. Suite completa:
+328 pruebas backend; `tsc -b` strict + builds cliente/proveedor + ESLint sin
+problemas.
+
+### Nuevo
+- **Garantías elegidas al aplicar** (Fase 3): el cliente elige el tipo de
+  garantía (vehículo, inmueble, nómina, pagaré, aval personal, otro) en la
+  solicitud pública o del portal y adjunta hasta 6 fotos; al aprobar la
+  solicitud se materializa la `Collateral` y se re-vinculan las fotos.
+  Endpoints staff de gestión de imágenes por garantía con aislamiento 404.
+- **Portal cliente enriquecido** (Fase 4): resumen con 6 agregados
+  (`/api/portal/summary`, dinero cuantizado a 2 decimales), tabla de pagos
+  por préstamo, filtro de estado server-side y notificaciones al cliente en
+  aprobación/pago/liquidación/reestructura (ruta `/notifications`).
+- **PDFs informativos de marca** (Fase 5): certificado de préstamo, recibo de
+  abono y carta de saldo (`services/documents_pdf.py`, reportlab), con logo,
+  datos y dinero de la empresa; equivalentes staff y portal cliente.
+- **Suplantación de empresa** (Fase 6): el superadmin entra al panel de
+  cualquier empresa activa con paridad `company_admin` completa
+  (`POST /api/superadmin/impersonate` → JWT con claim `imp` + vista
+  transitoria validada contra BD en cada request; refresh token dedicado;
+  `POST /api/superadmin/exit`; auditoría `impersonation_started/ended`;
+  banner ámbar + "Abrir panel" en el frontend).
+- **Inputs estandarizados** (Fase 1): `DigitsInput`/`PhoneInput` en
+  formulario; patrones backend para document_number (solo dígitos) y
+  teléfono; "Producto solicitado" fuera de la UI de solicitud (el servidor
+  deriva `product_name`).
+- **Perfil de empresa** (Fase 2): teléfono/dirección/email/sitio web/logo
+  (`/api/company/profile`, subida de logo con validación MIME + magic
+  bytes); volumen Docker `uploads`; `ensure_columns` ALTER idempotente en
+  el arranque (sin Alembic).
+
+### Correcciones
+- Import faltante `create_access_token` en `routers/users.py` (endpoint de
+  suplantación).
+
 ## v1.1.0 — Fase 24 en producción: doble puerto (2026-12-17)
 
 El NAS sirve ahora **los dos portales**: panel proveedor en `:8000` (backend

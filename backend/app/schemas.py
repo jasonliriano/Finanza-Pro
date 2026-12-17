@@ -115,6 +115,11 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class ImpersonateRequest(BaseModel):
+    """Fase 28: el superadmin solicita una sesión de suplantación."""
+    company_id: str
+
+
 class TokenPair(BaseModel):
     access_token: str
     refresh_token: str
@@ -140,13 +145,39 @@ class TwoFactorSetup(BaseModel):
     provisioning_uri: str
 
 
+# Documentos de identidad son numéricos (cédula RD = 11 dígitos; RNC = 9–11).
+# Patrón laxo a propósito: solo dígitos, sin guiones ni puntos.
+_DIGITS_RE = r"^\d+$"
+# Teléfonos: dígitos, +, espacios, guiones y paréntesis.
+_PHONE_RE = r"^[0-9+\s\-()]*$"
+# Producto que el servidor deriva cuando el formulario público/portal no lo
+# envía (el cliente ya no elige producto; la columna se conserva en DB).
+DEFAULT_PRODUCT_NAME = "Préstamo estándar"
+
+# Tipos de garantía que el solicitante puede elegir al aplicar (Fase 25).
+# Deben coincidir con el patrón de CollateralCreate y con el UI del portal.
+COLLATERAL_TYPES = ("vehiculo", "inmueble", "nomina", "pagare",
+                    "aval_personal", "otro")
+
+
+def resolve_product_name(raw: str | None) -> str:
+    """Deriva el producto guardado: el cliente ya no lo elige, así que el
+    servidor fija un valor por defecto cuando el body no lo trae."""
+    if raw is None:
+        return DEFAULT_PRODUCT_NAME
+    stripped = raw.strip()
+    return stripped or DEFAULT_PRODUCT_NAME
+
+
 class ClientCreate(BaseModel):
     document_type: str = Field(pattern="^(cedula|rnc)$")
-    document_number: str = Field(min_length=1, max_length=40)
+    document_number: str = Field(min_length=1, max_length=40,
+                                 pattern=_DIGITS_RE)
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     name: str | None = Field(default=None, max_length=200)
-    phone: str | None = Field(default=None, max_length=30)
+    phone: str | None = Field(default=None, max_length=30,
+                               pattern=_PHONE_RE)
 
     @field_validator("first_name", "last_name", "name", mode="before")
     @classmethod
@@ -160,7 +191,8 @@ class ClientUpdate(BaseModel):
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     name: str | None = Field(default=None, max_length=200)
-    phone: str | None = Field(default=None, max_length=30)
+    phone: str | None = Field(default=None, max_length=30,
+                               pattern=_PHONE_RE)
 
 
 class ClientOut(BaseModel):
@@ -443,14 +475,18 @@ class PublicApplicationCreate(BaseModel):
     decimal; la moneda NO se acepta del cliente: se fija desde Company."""
 
     document_type: str = Field(pattern="^(cedula|rnc)$")
-    document_number: str = Field(min_length=1, max_length=40)
+    document_number: str = Field(min_length=1, max_length=40,
+                                 pattern=_DIGITS_RE)
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     name: str | None = Field(default=None, max_length=200)  # jurídica
-    phone: str | None = Field(default=None, max_length=30)
+    phone: str | None = Field(default=None, max_length=30,
+                               pattern=_PHONE_RE)
     email: EmailStr | None = None
-    # Condiciones financieras solicitadas
-    product_name: str = Field(min_length=2, max_length=200)
+    # Condiciones financieras solicitadas. El producto ya no lo elige el
+    # cliente: opcional, el servidor deriva el valor si viene vacío ausente.
+    product_name: str | None = Field(default=None, min_length=2,
+                                      max_length=200)
     amount: str = Field(pattern=_DECIMAL_RE)
     interest_type: str = Field(
         pattern="^(flat_init|outstanding|simple_init|compound)$")
@@ -462,6 +498,14 @@ class PublicApplicationCreate(BaseModel):
     method: str = Field(
         pattern="^(french|german|flat_interest_at_maturity|bullet|custom)$")
     notes: str | None = Field(default=None, max_length=2000)
+    # Fase 25: garantía opcional elegida por el solicitante. Al aprobar la
+    # solicitud se materializa como Collateral (active) y se re-vinculan las
+    # fotos que el cliente suba después vía portal.
+    collateral_type: str | None = Field(
+        default=None, pattern=f"^({'|'.join(COLLATERAL_TYPES)})$")
+    collateral_description: str | None = Field(default=None, max_length=2000)
+    collateral_value: str | None = Field(default=None, pattern=_DECIMAL_RE)
+    collateral_reference: str | None = Field(default=None, max_length=200)
 
     @model_validator(mode="after")
     def _identity_rules(self) -> "PublicApplicationCreate":
@@ -522,11 +566,18 @@ class ApplicationOut(BaseModel):
     decision_notes: str | None
     loan_id: str | None
     client_id: str | None
+    # Fase 25: garantía declarada por el solicitante (opcional).
+    collateral_type: str | None
+    collateral_description: str | None
+    collateral_value: str | None
+    collateral_reference: str | None
 
-    @field_validator("amount", "rate_pct", mode="before")
+    @field_validator("amount", "rate_pct", "collateral_value", mode="before")
     @classmethod
     def _numeric_to_str(cls, v):
         # SQLAlchemy Numeric devuelve Decimal; el contrato JSON es string.
+        if v is None:
+            return None
         return str(v)
 
     model_config = {"from_attributes": True}
@@ -543,13 +594,11 @@ class PublicLinkOut(BaseModel):
 # Garantías (Fase 9)
 # ---------------------------------------------------------------------------
 
-_COLLATERAL_TYPES = ("vehiculo", "inmueble", "nomina", "pagare",
-                     "aval_personal", "otro")
 _COLLATERAL_STATUS = ("active", "released", "executed")
 
 
 class CollateralCreate(BaseModel):
-    type: str = Field(pattern=f"^({'|'.join(_COLLATERAL_TYPES)})$")
+    type: str = Field(pattern=f"^({'|'.join(COLLATERAL_TYPES)})$")
     description: str = Field(min_length=2, max_length=2000)
     estimated_value: str | None = Field(default=None, pattern=_DECIMAL_RE)
     currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
@@ -592,6 +641,21 @@ class CollateralOut(BaseModel):
     def _numeric_to_str(cls, v):
         # SQLAlchemy Numeric devuelve Decimal; el contrato JSON es string.
         return None if v is None else str(v)
+
+    model_config = {"from_attributes": True}
+
+
+class FileMetaOut(BaseModel):
+    """Metadato de un archivo adjunto (Fase 3/25). El binario se sirve
+    vía ``GET /api/files/{id}`` con aislamiento por empresa."""
+    id: str
+    kind: str
+    content_type: str
+    size: int
+    original_name: str | None
+    application_id: str | None
+    collateral_id: str | None
+    created_at: datetime
 
     model_config = {"from_attributes": True}
 
@@ -882,15 +946,26 @@ class PortalApplicationIn(BaseModel):
     """
 
     document_type: str = Field(pattern="^(cedula|rnc)$")
-    document_number: str = Field(min_length=1, max_length=40)
+    document_number: str = Field(min_length=1, max_length=40,
+                                 pattern=_DIGITS_RE)
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     name: str | None = Field(default=None, max_length=200)  # jurídica
-    phone: str | None = Field(default=None, max_length=30)
-    product_name: str = Field(min_length=2, max_length=200)
+    phone: str | None = Field(default=None, max_length=30,
+                               pattern=_PHONE_RE)
+    # El producto ya no lo elige el cliente: opcional, el servidor deriva.
+    product_name: str | None = Field(default=None, min_length=2,
+                                      max_length=200)
     amount: str = Field(pattern=_DECIMAL_RE)
     installments: int = Field(ge=1, le=1200)
     notes: str | None = Field(default=None, max_length=2000)
+    # Fase 25: garantía opcional elegida por el solicitante (mismo contrato
+    # que PublicApplicationCreate; se materializa al aprobar).
+    collateral_type: str | None = Field(
+        default=None, pattern=f"^({'|'.join(COLLATERAL_TYPES)})$")
+    collateral_description: str | None = Field(default=None, max_length=2000)
+    collateral_value: str | None = Field(default=None, pattern=_DECIMAL_RE)
+    collateral_reference: str | None = Field(default=None, max_length=200)
 
     @model_validator(mode="after")
     def _identity_rules(self) -> "PortalApplicationIn":
@@ -947,6 +1022,41 @@ class FinancialSettingsOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CompanyProfileIn(BaseModel):
+    """Perfil/contacto de la empresa (Fase 25; solo company_admin).
+
+    Datos de marca que aparecen en los PDFs informativos y en el portal.
+    Todos opcionales: ``null``/vacío limpia el campo. El teléfono acepta
+    dígitos y separadores (Patrón Fase 25); el email usa EmailStr.
+    """
+
+    phone: str | None = Field(default=None, max_length=40,
+                               pattern=_PHONE_RE)
+    address: str | None = Field(default=None, max_length=300)
+    email: EmailStr | None = None
+    website: str | None = Field(default=None, max_length=200,
+                                 pattern=r"^(https?:\/\/)?[^\s]+$")
+
+    @field_validator("phone", "address", "website", mode="before")
+    @classmethod
+    def _empty_to_none(cls, v):
+        # El formulario del panel envía "" para limpiar un campo.
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v.strip() if isinstance(v, str) else v
+
+
+class CompanyProfileOut(BaseModel):
+    phone: str | None = None
+    address: str | None = None
+    email: str | None = None
+    website: str | None = None
+    # Id del CompanyFile del logo (kind=company_logo); None = sin logo.
+    logo_asset_id: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
 class InviteCodeCreate(BaseModel):
     """Generación de código de invitación (solo company_admin)."""
 
@@ -997,3 +1107,32 @@ class PortalLoanSummaryOut(BaseModel):
     currency: str
     created_at: datetime
     approved_at: datetime | None
+
+
+class PortalNextPaymentOut(BaseModel):
+    """El próximo vencimiento pendiente del cliente (Fase 4).
+
+    Derivado del motor: primera línea no pagada entre TODOS los préstamos
+    propios, con el vencimiento más antiguo primero (la mora manda).
+    """
+
+    loan_id: str
+    due_date: date
+    amount: str
+
+
+class PortalSummaryOut(BaseModel):
+    """Resumen agregado del portal cliente (Fase 4).
+
+    Agregados del motor por préstamo propio; dinero siempre como string
+    (nunca float). ``active_loans`` cuenta los préstamos en estado activo
+    (o vencido si el estado persistido llegara a serlo).
+    """
+
+    currency: str
+    total_loans: int
+    active_loans: int
+    total_balance: str
+    total_overdue: str
+    total_paid: str
+    next_payment: PortalNextPaymentOut | None

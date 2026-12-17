@@ -62,6 +62,49 @@ def notify_roles(db: Session, company_id: str, roles: list[models.UserRole],
     return count
 
 
+def client_email_for_loan(db: Session, loan: models.Loan) -> str | None:
+    """Email de la solicitud que dio origen al préstamo (Fase 26).
+
+    La propiedad del préstamo en el portal es derivada por email (no hay FK
+    User→Loan): ``loan_applications.email`` es el mismo email con el que el
+    cliente se registra en el portal. Los préstamos creados por el equipo no
+    tienen solicitud → None.
+    """
+    return db.scalars(
+        select(models.LoanApplication.email).where(
+            models.LoanApplication.loan_id == loan.id,
+            models.LoanApplication.company_id == loan.company_id,
+        ).limit(1)
+    ).first()
+
+
+def notify_client(db: Session, company_id: str, email: str | None, kind: str,
+                  title: str, body: str, entity: str | None = None,
+                  entity_id: str | None = None) -> int:
+    """Notifica al cliente de portal dueño del préstamo (Fase 26).
+
+    Resuelve el ``User`` del cliente con el mismo join por email que usa el
+    portal para propiedad (``application.email == user.email`` + empresa).
+    Si el cliente no tiene cuenta activa de portal no se crea nada: el evento
+    queda en auditoría. Mismas garantías transaccionales que ``notify_roles``
+    (el router dueño hace el commit).
+    """
+    if not email:
+        return 0
+    user = db.scalar(
+        select(models.User).where(
+            models.User.email == email,
+            models.User.company_id == company_id,
+            models.User.is_active.is_(True),
+            models.User.role == models.UserRole.client,
+        ).limit(1)
+    )
+    if user is None:
+        return 0
+    return notify_user(db, user, kind, title, body, entity=entity,
+                       entity_id=entity_id)
+
+
 def notify_user(db: Session, user: models.User, kind: str, title: str,
                 body: str, entity: str | None = None,
                 entity_id: str | None = None) -> int:

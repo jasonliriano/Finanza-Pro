@@ -10,7 +10,7 @@ def _headers(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _create_client(client, h: dict, doc: str = "001-0000001-1") -> str:
+def _create_client(client, h: dict, doc: str = "00100000001") -> str:
     r = client.post("/api/clients", headers=h, json={
         "document_type": "cedula", "document_number": doc,
         "first_name": "Ana", "last_name": "Gómez"})
@@ -65,7 +65,7 @@ def test_loan_create_pending_flow(client, company_a):
 
 def test_loan_requires_client_in_company(client, company_a, company_b):
     ha, hb = _headers(company_a["access_token"]), _headers(company_b["access_token"])
-    cid_b = _create_client(client, hb, doc="002-0000001-2")
+    cid_b = _create_client(client, hb, doc="00200000012")
     r = client.post("/api/loans", headers=ha, json={
         "client_id": cid_b, "product_name": "XP", "terms": _french_terms()})
     assert r.status_code == 404
@@ -195,7 +195,7 @@ def test_cashier_can_register_payment_not_create_loan(client, company_a):
 
 def test_loan_isolated_between_companies(client, company_a, company_b):
     ha, hb = _headers(company_a["access_token"]), _headers(company_b["access_token"])
-    cid_a = _create_client(client, ha, doc="003-0000001-3")
+    cid_a = _create_client(client, ha, doc="00300000013")
     loan = _make_loan(client, ha, cid_a)
     # B no ve ni accede al préstamo de A.
     assert client.get(f"/api/loans/{loan['id']}", headers=hb).status_code == 404

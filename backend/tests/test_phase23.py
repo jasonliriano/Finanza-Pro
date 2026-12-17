@@ -56,7 +56,7 @@ def test_settings_accept_production_con_secretos_reales():
 def _public_payload(**overrides) -> dict:
     base = {
         "document_type": "cedula",
-        "document_number": "001-1234567-8",
+        "document_number": "00112345678",
         "first_name": "María",
         "last_name": "Pérez",
         "phone": "809-555-0100",
@@ -108,7 +108,7 @@ def test_approve_integrity_error_maps_to_409(client, company_a, monkeypatch):
     assert r.status_code == 200
     assert r.json()["status"] == "pending"
     assert r.json()["client_id"] is None
-    r = client.get("/api/clients", headers=ha, params={"q": "001-1234567-8"})
+    r = client.get("/api/clients", headers=ha, params={"q": "00112345678"})
     assert r.status_code == 200
     assert r.json() == []
 
@@ -125,7 +125,7 @@ def test_concurrent_public_submissions_same_document_safe(client, company_a):
     reutiliza el cliente sin duplicarlo."""
     ha = auth_header(company_a["access_token"])
     token = _public_token(client, ha)
-    doc = "001-7777777-7"
+    doc = "00177777777"
     r1 = client.post(f"/api/public/applications/{token}",
                      json=_public_payload(document_number=doc))
     r2 = client.post(f"/api/public/applications/{token}",
@@ -236,7 +236,7 @@ def test_totp_lockout_helpers_keyed_by_user_and_ip():
 # P0.5 — as_of inválido → 422 y motor tolerante a payment_date=None
 # --------------------------------------------------------------------------
 
-def _create_client(client, h: dict, doc: str = "001-0000001-1") -> str:
+def _create_client(client, h: dict, doc: str = "00100000001") -> str:
     r = client.post("/api/clients", headers=h, json={
         "document_type": "cedula", "document_number": doc,
         "first_name": "Ana", "last_name": "Gómez"})
@@ -308,7 +308,7 @@ def test_audit_q_filter(client, company_a):
     """P2.10: la búsqueda libre `q` de /api/audit/logs filtra de verdad."""
     ha = auth_header(company_a["access_token"])
     for i in range(3):
-        _create_client(client, ha, doc=f"002-{i:07d}-1")
+        _create_client(client, ha, doc=f"002{i:07d}1")
     r = client.get("/api/audit/logs", headers=ha,
                    params={"q": "client.created", "limit": 200})
     assert r.status_code == 200, r.text
@@ -331,7 +331,7 @@ def test_clients_pagination(client, company_a):
     """P2: GET /api/clients acepta limit/offset."""
     ha = auth_header(company_a["access_token"])
     for i in range(3):
-        _create_client(client, ha, doc=f"003-{i:07d}-1")
+        _create_client(client, ha, doc=f"003{i:07d}1")
     r = client.get("/api/clients", headers=ha, params={"limit": 2})
     assert r.status_code == 200, r.text
     assert len(r.json()) == 2
@@ -381,7 +381,7 @@ def test_delinquent_pagination(client, company_a):
     """P2: GET /api/collections/delinquent acepta limit/offset."""
     ha = auth_header(company_a["access_token"])
     for i in range(2):
-        cid = _create_client(client, ha, doc=f"004-{i:07d}-1")
+        cid = _create_client(client, ha, doc=f"004{i:07d}1")
         r = client.post("/api/loans", headers=ha, json={
             "client_id": cid, "product_name": f"Mora {i}",
             "terms": _french_terms(start="2025-06-01")})
@@ -406,7 +406,7 @@ def test_delinquent_pagination(client, company_a):
 def _delinquent_loan(client, h: dict) -> dict:
     """Préstamo activo con vencimientos pasados → en mora."""
     cid = _create_client(client, h,
-                         doc=f"005-{_delinquent_loan.n}-{1:07d}")
+                         doc=f"005{_delinquent_loan.n}0000001")
     _delinquent_loan.n += 1
     r = client.post("/api/loans", headers=h, json={
         "client_id": cid, "product_name": "Préstamo mora validación",
@@ -489,7 +489,7 @@ def test_total_count_clients(client, company_a):
     """GET /api/clients devuelve X-Total-Count con el total real."""
     ha = auth_header(company_a["access_token"])
     for i in range(3):
-        _create_client(client, ha, doc=f"010-{i:07d}-1")
+        _create_client(client, ha, doc=f"010{i:07d}1")
     r = client.get("/api/clients", headers=ha, params={"limit": 2})
     assert r.status_code == 200, r.text
     assert r.headers.get("X-Total-Count") == "3"
@@ -523,7 +523,7 @@ def test_total_count_delinquent(client, company_a):
     """El mora se ordena y pagina en Python; el total es el de todas las filas."""
     ha = auth_header(company_a["access_token"])
     for i in range(2):
-        cid = _create_client(client, ha, doc=f"011-{i:07d}-1")
+        cid = _create_client(client, ha, doc=f"011{i:07d}1")
         r = client.post("/api/loans", headers=ha, json={
             "client_id": cid, "product_name": f"Mora {i}",
             "terms": _french_terms(start="2025-06-01")})

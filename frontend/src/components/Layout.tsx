@@ -9,12 +9,17 @@ import { useAuth } from '../auth/AuthContext'
 import { isClientMode } from '../mode'
 import type { Permission } from '../auth/rbac'
 import { useTheme } from '../hooks'
-import { enumLabel } from './ui'
+import { api } from '../api/client'
+import { purgeApiCache } from '../pwa'
+import {
+  clearImpersonationBackup, getImpersonationBackup, restoreSuperadminTokens,
+} from '../auth/impersonation'
+import { Button, enumLabel } from './ui'
 import { OnboardingTour, TOUR_KEY } from './OnboardingTour'
 import {
-  IconBarChart, IconBell, IconBanknote, IconBook, IconGear, IconGlobe, IconHelp,
-  IconHome, IconInbox, IconLogout, IconMoon, IconPhone, IconPlus, IconSearch,
-  IconShield, IconSun, IconTicket, IconTrendingUp, IconUsers,
+  IconAlert, IconBarChart, IconBell, IconBanknote, IconBook, IconGear, IconGlobe,
+  IconHelp, IconHome, IconInbox, IconLogout, IconMoon, IconPhone, IconPlus,
+  IconSearch, IconShield, IconSun, IconTicket, IconTrendingUp, IconUsers,
 } from './icons'
 
 interface NavItem {
@@ -39,6 +44,12 @@ export function Layout({ children }: { children: ReactNode }) {
   const [tourOpen, setTourOpen] = useState(() => {
     try { return !localStorage.getItem(TOUR_KEY) } catch { return false }
   })
+  // Fase 28: respaldo de suplantación. Se lee en cada render; los flujos de
+  // entrar/salir sustituyen los tokens en localStorage, así que el banner
+  // aparece/desaparece solo al re-renderizar (entrar recarga la app; salir
+  // re-resuelve la identidad con refreshUser).
+  const impBackup = getImpersonationBackup()
+  const [exitBusy, setExitBusy] = useState(false)
 
   // Cierra el menú móvil al navegar (cambio de ruta), no solo al cambiar de usuario.
   useEffect(() => { setMenuOpen(false) }, [location])
@@ -50,6 +61,8 @@ export function Layout({ children }: { children: ReactNode }) {
         { to: '/', label: 'Mis préstamos', icon: <IconBanknote /> },
         { to: '/apply', label: 'Solicitar préstamo', icon: <IconPlus /> },
         { to: '/simulate', label: 'Simulador', icon: <IconBarChart /> },
+        // Fase 4: buzón personal (notificaciones de sus préstamos/pagos).
+        { to: '/notifications', label: 'Notificaciones', icon: <IconBell /> },
         { to: '/settings', label: 'Mi cuenta', icon: <IconUsers /> },
       ]
     : [
@@ -67,6 +80,7 @@ export function Layout({ children }: { children: ReactNode }) {
         { to: '/platform', label: 'Plataforma', icon: <IconGlobe />, superadminOnly: true },
         // Fase 24: solo el administrador de la empresa configura las condiciones.
         { to: '/settings/financial', label: 'Configuración financiera', icon: <IconGear />, companyAdminOnly: true },
+        { to: '/settings/company', label: 'Perfil de empresa', icon: <IconPhone />, companyAdminOnly: true },
         { to: '/invite-codes', label: 'Códigos de invitación', icon: <IconTicket />, companyAdminOnly: true },
         { to: '/settings', label: 'Mi cuenta', icon: <IconUsers /> },
       ]
@@ -81,6 +95,22 @@ export function Layout({ children }: { children: ReactNode }) {
   async function doLogout() {
     await logout()
     navigate('/login', { replace: true })
+  }
+
+  // Fase 28: salir de la suplantación. El aviso al servidor es best-effort
+  // (revoca los refresh tokens de suplantación); si falla —token caducado,
+  // empresa suspendida— aún restauramos la sesión original localmente.
+  async function exitImpersonation() {
+    setExitBusy(true)
+    try {
+      await api('/api/superadmin/exit', { method: 'POST' })
+    } catch {
+      /* best effort: la sesión de suplantación se restaura igualmente */
+    }
+    restoreSuperadminTokens()
+    clearImpersonationBackup()
+    purgeApiCache()
+    window.location.href = '/platform'
   }
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -195,6 +225,23 @@ export function Layout({ children }: { children: ReactNode }) {
       )}
 
       <main className="px-4 py-6 lg:ml-60 lg:px-8">
+        {/* Fase 28: banner de suplantación — visible en todas las páginas
+            del panel mientras haya un respaldo activo de impersonación. */}
+        {impBackup && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            <span className="flex items-center gap-2">
+              <IconAlert className="h-4 w-4 shrink-0" />
+              <span>
+                Estás viendo el panel de <strong>{impBackup.company_name}</strong> como
+                administrador de esa empresa (suplantación). Los cambios afectan a sus
+                datos reales.
+              </span>
+            </span>
+            <Button variant="danger" busy={exitBusy} onClick={exitImpersonation}>
+              Salir de suplantación
+            </Button>
+          </div>
+        )}
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
 

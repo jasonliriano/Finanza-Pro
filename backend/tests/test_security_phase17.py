@@ -26,7 +26,7 @@ def _headers(token: str) -> dict:
 def _create_client(client, h: dict) -> str:
     r = client.post("/api/clients", headers=h, json={
         "document_type": "cedula",
-        "document_number": f"{uuid.uuid4().hex[:7]}-1",
+        "document_number": f"{uuid.uuid4().int % 10**11:011d}",
         "first_name": "Ana", "last_name": "Gómez"})
     assert r.status_code == 201, r.text
     return r.json()["id"]

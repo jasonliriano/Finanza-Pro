@@ -243,6 +243,11 @@ export interface ApplicationOut {
   decision_notes: string | null
   loan_id: string | null
   client_id: string | null
+  // Fase 25: garantía declarada por el solicitante (opcional).
+  collateral_type: string | null
+  collateral_description: string | null
+  collateral_value: Money | null
+  collateral_reference: string | null
 }
 
 export interface PublicLinkOut {
@@ -260,7 +265,6 @@ export interface PublicApplicationCreate {
   name?: string | null
   phone?: string | null
   email?: string | null
-  product_name: string
   amount: string
   interest_type: string
   rate_pct: string
@@ -430,6 +434,23 @@ export interface FinancialSettingsOut {
   updated_at: string | null
 }
 
+/** Fase 25: perfil/contacto de la empresa (marca de PDFs y portal). */
+export interface CompanyProfileIn {
+  phone: string | null
+  address: string | null
+  email: string | null
+  website: string | null
+}
+
+export interface CompanyProfileOut {
+  phone: string | null
+  address: string | null
+  email: string | null
+  website: string | null
+  /** Id del CompanyFile del logo; null = sin logo. */
+  logo_asset_id: string | null
+}
+
 export interface InviteCodeCreate {
   max_uses: number
   expires_at: string | null
@@ -468,6 +489,27 @@ export interface PortalLoanSummaryOut {
   approved_at: string | null
 }
 
+/** Próximo vencimiento del cliente (Fase 4): línea impaga más antigua entre
+ *  los préstamos en curso; amount = intereses + capital de esa línea. */
+export interface PortalNextPaymentOut {
+  loan_id: string
+  due_date: ISODate
+  amount: Money
+}
+
+/** Resumen agregado del cliente (GET /api/portal/summary). El dinero viaja
+ *  como string (nunca float); los agregados de saldo/mora/próximo vencimiento
+ *  solo cuentan préstamos EN CURSO (active/overdue). */
+export interface PortalSummaryOut {
+  currency: string
+  total_loans: number
+  active_loans: number
+  total_balance: Money
+  total_overdue: Money
+  total_paid: Money
+  next_payment: PortalNextPaymentOut | null
+}
+
 export interface PortalRegisterIn {
   code: string
   email: string
@@ -482,10 +524,27 @@ export interface PortalApplicationIn {
   last_name: string | null
   name: string | null
   phone: string | null
-  product_name: string
   amount: string
   installments: number
   notes: string | null
+  // Fase 25: el cliente elige su garantía al aplicar (opcional).
+  collateral_type?: string | null
+  collateral_description?: string | null
+  collateral_value?: string | null
+  collateral_reference?: string | null
+}
+
+/** Metadatos de un archivo subido (Fase 25: imágenes de garantías, logo).
+ *  El binario se sirve vía ``GET /api/files/{id}`` autenticado. */
+export interface FileMetaOut {
+  id: string
+  kind: 'collateral_image' | 'company_logo'
+  content_type: string
+  size: number
+  original_name: string | null
+  application_id: string | null
+  collateral_id: string | null
+  created_at: ISODateTime
 }
 
 export interface NotificationOut {

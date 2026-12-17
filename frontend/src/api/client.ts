@@ -177,6 +177,39 @@ export async function api<T = unknown>(path: string, opts: RequestOptions = {}):
   return body as T
 }
 
+async function formFetch(path: string, form: FormData, method: string): Promise<Response> {
+  // NO se fija Content-Type: el navegador lo genera con el boundary multipart.
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  const token = getAccessToken()
+  if (token) headers['Authorization'] = `Bearer ${token}`
+  return fetch(buildUrl(path), { method, headers, body: form })
+}
+
+/** Subida multipart (Fase 25: logo de empresa, imágenes de garantías).
+ *  Reintenta una vez ante 401 con refresh, igual que ``api``. */
+export async function apiForm<T = unknown>(path: string, form: FormData,
+                                          method = 'POST'): Promise<T> {
+  let res = await formFetch(path, form, method)
+  if (res.status === 401 && getRefreshToken() && !isCredentialPath(path)) {
+    const newAccess = await refreshToken()
+    if (newAccess) res = await formFetch(path, form, method)
+  }
+  if (res.status === 401) {
+    if (getAccessToken()) emitSessionLost()
+    throw new ApiError(401, null, extractMessage(401, null))
+  }
+  let body: unknown = null
+  const text = await res.text()
+  if (text) {
+    try { body = JSON.parse(text) } catch { body = text }
+  }
+  if (!res.ok) {
+    const detail = (body as { detail?: unknown })?.detail ?? body
+    throw new ApiError(res.status, detail, extractMessage(res.status, detail))
+  }
+  return body as T
+}
+
 /** Descarga binaria autenticada (p. ej. contrato PDF). */
 export async function apiBlob(path: string, query?: RequestOptions['query']): Promise<Blob> {
   const headers: Record<string, string> = {}

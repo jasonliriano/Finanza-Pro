@@ -46,7 +46,7 @@ def test_application_submitted_notifies_credit_roles(client, company_a):
     # Envío público vía token de la empresa (obtenido por el endpoint oficial).
     token = _company_token(client, h)
     r = client.post(f"/api/public/applications/{token}", json={
-        "document_type": "cedula", "document_number": "001-1111111-1",
+        "document_type": "cedula", "document_number": "00111111111",
         "first_name": "Juan", "last_name": "Pérez",
         "product_name": "Préstamo personal", "amount": "50000",
         "interest_type": "outstanding", "rate_pct": "18",

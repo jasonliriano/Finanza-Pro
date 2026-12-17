@@ -9,8 +9,8 @@ import type { ApplicationOut, PublicApplicationCreate } from '../api/types'
 import { useAction, useFetch } from '../hooks'
 import { fmtMoney, isValidMoneyInput, shortId } from '../format'
 import {
-  Badge, Button, Card, EmptyState, ErrorBox, Field, Input, PageHeader,
-  Select, Spinner, Table, Td,
+  Badge, Button, Card, DigitsInput, EmptyState, ErrorBox, Field, Input, PageHeader,
+  PhoneInput, Select, Spinner, Table, Td,
 } from '../components/ui'
 import { IconCheck, IconX } from '../components/icons'
 
@@ -106,7 +106,6 @@ export function PublicApply() {
     name: '',
     phone: '',
     email: '',
-    product_name: '',
     amount: '',
     interest_type: 'flat_init',
     rate_pct: '',
@@ -176,8 +175,8 @@ export function PublicApply() {
               <option value="rnc">RNC (empresa)</option>
             </Select>
           </Field>
-          <Field label="Número de documento" hint="Requerido">
-            <Input required value={form.document_number}
+          <Field label="Número de documento" hint="Requerido — solo dígitos">
+            <DigitsInput required maxLength={40} value={form.document_number}
               onChange={(e) => set('document_number', e.target.value)} />
           </Field>
           {form.document_type === 'cedula' ? (
@@ -199,16 +198,12 @@ export function PublicApply() {
           )}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Teléfono">
-              <Input value={form.phone ?? ''} onChange={(e) => set('phone', e.target.value)} />
+              <PhoneInput value={form.phone ?? ''} onChange={(e) => set('phone', e.target.value)} />
             </Field>
             <Field label="Email">
               <Input type="email" value={form.email ?? ''} onChange={(e) => set('email', e.target.value)} />
             </Field>
           </div>
-          <Field label="Producto solicitado" hint="Requerido">
-            <Input required value={form.product_name}
-              onChange={(e) => set('product_name', e.target.value)} />
-          </Field>
           <Field label="Monto solicitado" hint="Formato decimal, p. ej. 50000.00">
             <Input required value={form.amount}
               onChange={(e) => set('amount', e.target.value)} />

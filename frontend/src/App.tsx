@@ -39,6 +39,7 @@ import UsersPage from './pages/Users'
 import PlatformPage from './pages/Platform'
 import SettingsPage from './pages/Settings'
 import FinancialSettingsPage from './pages/FinancialSettings'
+import CompanyProfilePage from './pages/CompanyProfile'
 import InviteCodesPage from './pages/InviteCodes'
 
 function FullScreenSpinner() {
@@ -85,6 +86,7 @@ function ClientRoutes() {
       <Route path="/loans/:id" element={<RequireAuth><PortalLoanDetailPage /></RequireAuth>} />
       <Route path="/simulate" element={<RequireAuth><PortalSimulatePage /></RequireAuth>} />
       <Route path="/apply" element={<RequireAuth><PortalApplyPage /></RequireAuth>} />
+      <Route path="/notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
       <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -119,6 +121,10 @@ function ProviderRoutes() {
       {/* Fase 24: configuración financiera y códigos de invitación */}
       <Route path="/settings/financial" element={
         <RequireCompanyAdmin><FinancialSettingsPage /></RequireCompanyAdmin>
+      } />
+      {/* Fase 25: perfil de empresa (contacto + logo para PDFs) */}
+      <Route path="/settings/company" element={
+        <RequireCompanyAdmin><CompanyProfilePage /></RequireCompanyAdmin>
       } />
       <Route path="/invite-codes" element={
         <RequireCompanyAdmin><InviteCodesPage /></RequireCompanyAdmin>

@@ -41,7 +41,7 @@ def _french_terms(start: str = "2026-01-01") -> dict:
 def _approved_loan(client, h: dict) -> dict:
     r = client.post("/api/clients", headers=h, json={
         "document_type": "cedula",
-        "document_number": f"{uuid.uuid4().hex[:7]}-1",
+        "document_number": f"{uuid.uuid4().int % 10**11:011d}",
         "first_name": "Ana", "last_name": "Gómez"})
     assert r.status_code == 201, r.text
     cid = r.json()["id"]

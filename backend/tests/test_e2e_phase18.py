@@ -27,7 +27,7 @@ def _headers(token: str) -> dict:
 
 def _doc() -> str:
     """Documento único por test (la BD SQLite persiste en la sesión)."""
-    return f"{uuid.uuid4().hex[:7]}-1"
+    return f"{uuid.uuid4().int % 10**11:011d}"
 
 
 def _create_client(client, h: dict, doc: str | None = None) -> str:
@@ -149,7 +149,7 @@ def test_e2e_public_application_journey(client, company_a):
     # primero y el 404 lo decide el router al no encontrar el token).
     payload = {
         "document_type": "cedula",
-        "document_number": "001-1234567-8",
+        "document_number": "00112345678",
         "first_name": "María", "last_name": "Pérez",
         "phone": "809-555-0100", "email": "solicitante@example.com",
         "product_name": "Préstamo Personal", "amount": "100000",
@@ -172,7 +172,7 @@ def test_e2e_public_application_journey(client, company_a):
     assert r.json()["status"] == "approved"
 
     clients = client.get("/api/clients", headers=h).json()
-    assert any(c["document_number"] == "001-1234567-8" for c in clients)
+    assert any(c["document_number"] == "00112345678" for c in clients)
     loans = client.get("/api/loans", headers=h,
                        params={"status": "pending"}).json()
     assert len(loans) == 1
@@ -187,7 +187,7 @@ def test_e2e_public_application_journey(client, company_a):
                        json={}).status_code == 200
     clients = client.get("/api/clients", headers=h).json()
     assert len([c for c in clients
-                if c["document_number"] == "001-1234567-8"]) == 1
+                if c["document_number"] == "00112345678"]) == 1
 
 
 # --- 3. Aislamiento entre empresas -----------------------------------------
@@ -275,13 +275,13 @@ def test_e2e_rbac_matrix_roles(client, company_a):
 
     # cashier: solo lectura de clientes + registro de pagos.
     assert client.post("/api/clients", headers=cashier, json={
-        "document_type": "cedula", "document_number": "9-9",
+        "document_type": "cedula", "document_number": "99",
         "first_name": "X"}).status_code == 403
     assert _pay(client, cashier, loan["id"]).status_code == 201
 
     # collector: gestiona cobranza pero no crea clientes.
     assert client.post("/api/clients", headers=collector, json={
-        "document_type": "cedula", "document_number": "9-9",
+        "document_type": "cedula", "document_number": "99",
         "first_name": "X"}).status_code == 403
     r = client.post("/api/collections/cases", headers=collector, json={
         "loan_id": loan["id"], "priority": "normal"})

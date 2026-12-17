@@ -63,7 +63,7 @@ def test_superadmin_trial_balance_requires_company(client, superadmin_token):
 def test_superadmin_create_client_requires_company(client, superadmin_token):
     r = client.post("/api/clients", headers=_headers(superadmin_token),
                     json={"document_type": "cedula",
-                          "document_number": f"{uuid.uuid4().hex[:7]}-1",
+                          "document_number": f"{uuid.uuid4().int % 10**11:011d}",
                           "first_name": "Ana", "last_name": "Gómez"})
     assert r.status_code == 400, r.text
     assert "empresa" in r.json()["detail"].lower()
@@ -108,7 +108,7 @@ def test_company_admin_flow_still_works(client, company_a):
     # Cliente → 201
     r = client.post("/api/clients", headers=h,
                     json={"document_type": "cedula",
-                          "document_number": f"{uuid.uuid4().hex[:7]}-1",
+                          "document_number": f"{uuid.uuid4().int % 10**11:011d}",
                           "first_name": "Bea", "last_name": "Lugo"})
     assert r.status_code == 201, r.text
     # Plan contable sembrado → 200 con cuentas

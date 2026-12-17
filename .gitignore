@@ -27,3 +27,7 @@ dist/
 .vscode/
 *.swp
 frontend/tsconfig.tsbuildinfo
+
+# Fase 25: imágenes subidas en desarrollo (logo/garantías); en producción
+# viven en el volumen `uploads` de compose.
+uploads/

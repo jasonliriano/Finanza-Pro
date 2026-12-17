@@ -11,7 +11,7 @@ def _headers(token: str) -> dict:
 def _public_payload(**overrides) -> dict:
     base = {
         "document_type": "cedula",
-        "document_number": "001-1234567-8",
+        "document_number": "00112345678",
         "first_name": "María",
         "last_name": "Pérez",
         "phone": "809-555-0100",
@@ -126,7 +126,7 @@ def test_public_submit_validation_errors(client, company_a):
 def test_public_submit_rnc_ok(client, company_a):
     ha = auth_header(company_a["access_token"])
     token = _public_token(client, ha)
-    payload = _public_payload(document_type="rnc", document_number="1-30-111111-1",
+    payload = _public_payload(document_type="rnc", document_number="13011111111",
                                first_name=None, last_name=None,
                                name="Comercial Duarte SRL")
     r = _submit(client, token, payload)
@@ -140,8 +140,8 @@ def test_public_submit_rnc_ok(client, company_a):
 def test_list_and_status_filter(client, company_a, company_b):
     ha = auth_header(company_a["access_token"])
     token = _public_token(client, ha)
-    _submit(client, token, _public_payload(document_number="001-1111111-1"))
-    _submit(client, token, _public_payload(document_number="001-2222222-2"))
+    _submit(client, token, _public_payload(document_number="00111111111"))
+    _submit(client, token, _public_payload(document_number="00122222222"))
     r = client.get("/api/applications", headers=ha)
     assert r.status_code == 200, r.text
     assert len(r.json()) == 2
@@ -198,7 +198,7 @@ def test_approve_creates_client_and_pending_loan(client, company_a):
     assert terms["installments"] == 12
 
     # El cliente quedó registrado con su documento.
-    r = client.get("/api/clients?q=001-1234567-8", headers=ha)
+    r = client.get("/api/clients?q=00112345678", headers=ha)
     assert r.status_code == 200
     clients = r.json()
     assert len(clients) == 1
@@ -209,20 +209,20 @@ def test_approve_reuses_existing_client(client, company_a):
     ha = auth_header(company_a["access_token"])
     # Cliente existente con el mismo documento.
     r = client.post("/api/clients", headers=ha, json={
-        "document_type": "cedula", "document_number": "001-9999999-9",
+        "document_type": "cedula", "document_number": "00199999999",
         "first_name": "Reutilizado", "last_name": "Cliente"})
     assert r.status_code == 201, r.text
     existing_client_id = r.json()["id"]
 
     token = _public_token(client, ha)
     app_id = _submit(client, token, _public_payload(
-        document_number="001-9999999-9")).json()["id"]
+        document_number="00199999999")).json()["id"]
     r = client.post(f"/api/applications/{app_id}/approve", headers=ha,
                     json={})
     assert r.status_code == 200, r.text
     assert r.json()["client_id"] == existing_client_id
     # No se duplicó el cliente.
-    r = client.get("/api/clients?q=001-9999999-9", headers=ha)
+    r = client.get("/api/clients?q=00199999999", headers=ha)
     assert len(r.json()) == 1
 
 

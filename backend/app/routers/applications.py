@@ -101,6 +101,8 @@ def submit_public_application(token: str,
     if company is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND,
                             "Enlace de solicitudes no disponible")
+    # El producto ya no lo elige el cliente: el servidor deriva el valor.
+    product = schemas.resolve_product_name(body.product_name)
     app_ = models.LoanApplication(
         company_id=company.id,
         status="pending",
@@ -111,7 +113,7 @@ def submit_public_application(token: str,
         name=body.name.strip() if body.name else None,
         phone=body.phone.strip() if body.phone else None,
         email=body.email if body.email else None,
-        product_name=body.product_name.strip(),
+        product_name=product,
         amount=Decimal(body.amount),
         currency=company.currency,  # nunca confiar en el cliente
         interest_type=body.interest_type,
@@ -121,6 +123,12 @@ def submit_public_application(token: str,
         installments=body.installments,
         method=body.method,
         notes=body.notes,
+        # Fase 25: garantía opcional elegida por el solicitante.
+        collateral_type=body.collateral_type,
+        collateral_description=body.collateral_description,
+        collateral_value=(Decimal(body.collateral_value)
+                          if body.collateral_value else None),
+        collateral_reference=body.collateral_reference,
     )
     db.add(app_)
     db.flush()
@@ -133,7 +141,7 @@ def submit_public_application(token: str,
                         "application.submitted",
                         "Nueva solicitud de préstamo",
                         f"El solicitante {body.document_number} pidió "
-                        f"{body.product_name.strip()} por {body.amount}.",
+                        f"{product} por {body.amount}.",
                         entity="loan_application", entity_id=app_.id)
     return schemas.ApplicationOut.model_validate(app_)
 
@@ -250,6 +258,33 @@ def approve_application(application_id: str,
         app_.loan_id = loan.id
         app_.client_id = client.id
         db.flush()
+
+        # Fase 25: si el solicitante declaró garantía, se materializa aquí como
+        # Collateral (active) y se re-vinculan las fotos que subió al portal
+        # (CompanyFile con application_id) hacia la nueva garantía.
+        if app_.collateral_type:
+            col = models.Collateral(
+                company_id=app_.company_id,
+                loan_id=loan.id,
+                type=app_.collateral_type,
+                description=app_.collateral_description
+                or "Garantía asociada a la solicitud aprobada",
+                estimated_value=app_.collateral_value,
+                currency=app_.currency,
+                reference=app_.collateral_reference,
+            )
+            db.add(col)
+            db.flush()  # genera col.id
+            files = db.scalars(
+                select(models.CompanyFile).where(
+                    models.CompanyFile.company_id == app_.company_id,
+                    models.CompanyFile.kind == models.FileKind.collateral_image,
+                    models.CompanyFile.application_id == app_.id,
+                )
+            ).all()
+            for f in files:
+                f.collateral_id = col.id
+            db.flush()
     except IntegrityError:
         # Carrera resuelta: otra transacción ya creó el Client/Loan o decidio
         # la solicitud. Se revierte todo y se responde 409 (no 500).

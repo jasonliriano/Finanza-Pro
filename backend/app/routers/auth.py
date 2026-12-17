@@ -216,6 +216,27 @@ def refresh(body: schemas.RefreshRequest, db: Session = Depends(get_db)):
     user = db.get(models.User, tok.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario inválido")
+    if tok.impersonated_company_id is not None:
+        # Fase 28: refresh de una sesión de suplantación. Se rota SOLO este
+        # token (mismo alcance) sin tocar los refresh tokens propios del
+        # superadmin — su sesión original sobrevive intacta para el restore.
+        if user.role != models.UserRole.superadmin:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario inválido")
+        company = db.get(models.Company, tok.impersonated_company_id)
+        if company is None or company.status != models.CompanyStatus.active:
+            raise HTTPException(status.HTTP_403_FORBIDDEN,
+                                "Empresa suspendida o cerrada")
+        tok.revoked = True
+        raw = create_refresh_token()
+        db.add(models.RefreshToken(
+            user_id=user.id, token_hash=refresh_token_hash(raw),
+            expires_at=now + timedelta(days=14),
+            impersonated_company_id=tok.impersonated_company_id))
+        return schemas.TokenPair(
+            access_token=create_access_token(
+                user.id, company.id, models.UserRole.company_admin.value,
+                imp_company_id=company.id),
+            refresh_token=raw)
     _assert_company_active(db, user)
     return _issue_tokens(db, user)
 

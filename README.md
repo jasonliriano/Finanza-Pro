@@ -106,9 +106,9 @@ Registro completo de decisiones: [docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT
 
 ## Estado del proyecto
 
-**v1.0.1** — corrección post-despliegue (superadmin global ya no provoca 500).
-La v1.0.0 fue la primera versión estable (cierre del proyecto). Historial de
-versiones en [CHANGELOG.md](CHANGELOG.md).
+**v1.2.0** — Fase 25: garantías con imágenes, portal cliente enriquecido,
+PDFs informativos de marca y suplantación de empresa por el superadmin.
+Historial de versiones en [CHANGELOG.md](CHANGELOG.md).
 
 ## Licencia
 

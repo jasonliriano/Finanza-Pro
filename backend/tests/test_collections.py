@@ -10,7 +10,7 @@ def _headers(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _create_client(client, h: dict, doc: str = "001-0000001-1") -> str:
+def _create_client(client, h: dict, doc: str = "00100000001") -> str:
     r = client.post("/api/clients", headers=h, json={
         "document_type": "cedula", "document_number": doc,
         "first_name": "Ana", "last_name": "Gómez"})
@@ -224,7 +224,7 @@ def test_rbac_collections(client, company_a):
 def test_isolation_collections(client, company_a, company_b):
     ha = _headers(company_a["access_token"])
     hb = _headers(company_b["access_token"])
-    cid_a = _create_client(client, ha, doc="001-0000002-1")
+    cid_a = _create_client(client, ha, doc="00100000021")
     loan_a = _make_active_loan(client, ha, cid_a)
 
     # Empresa B no ve mora ni casos de A.

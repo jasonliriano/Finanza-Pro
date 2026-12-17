@@ -164,6 +164,12 @@ def approve_loan(loan_id: str, request: Request, db: Session = Depends(get_db),
                         "loan.approved", "Préstamo aprobado",
                         f"El préstamo {loan.id} ({loan.product_name}) fue "
                         "aprobado y desembolsado.")
+    # Fase 26: notificar al cliente de portal (si tiene cuenta).
+    notify.notify_client(db, user.company_id,
+                         notify.client_email_for_loan(db, loan),
+                         "loan.approved", "Préstamo aprobado",
+                         f"Su préstamo {loan.id} fue aprobado y "
+                         "desembolsado.")
     return schemas.LoanOut.model_validate(loan)
 
 
@@ -197,6 +203,12 @@ def restructure_loan(loan_id: str, body: schemas.RestructureIn,
                         "loan.restructured", "Préstamo reestructurado",
                         f"El préstamo {loan.id} fue reestructurado "
                         f"(estrategia: {body.strategy}).")
+    # Fase 26: notificar al cliente de portal (si tiene cuenta).
+    notify.notify_client(db, user.company_id,
+                         notify.client_email_for_loan(db, loan),
+                         "loan.restructured", "Préstamo reestructurado",
+                         f"Su préstamo {loan.id} fue reestructurado "
+                         f"(estrategia: {body.strategy}).")
     return schemas.LoanOut.model_validate(loan)
 
 
@@ -238,6 +250,12 @@ def register_payment(loan_id: str, body: schemas.PaymentCreate,
                         "payment.registered", "Pago registrado",
                         f"Se registró un pago de {amount} al préstamo "
                         f"{loan.id}.")
+    # Fase 26: notificar al cliente de portal (si tiene cuenta).
+    notify.notify_client(db, user.company_id,
+                         notify.client_email_for_loan(db, loan),
+                         "payment.registered", "Pago registrado",
+                         f"Se registró un pago de {amount} en su préstamo "
+                         f"{loan.id}.")
     # Estado DESPUÉS del pago.
     view = _rebuild_view(db, loan)
     # Asiento automático de cobro (Fase 11): debe Caja el total; abonos a
@@ -261,6 +279,12 @@ def register_payment(loan_id: str, body: schemas.PaymentCreate,
                             "loan.settled", "Préstamo liquidado",
                             f"El préstamo {loan.id} quedó totalmente "
                             "liquidado.")
+        # Fase 26: notificar al cliente de portal (si tiene cuenta).
+        notify.notify_client(db, user.company_id,
+                             notify.client_email_for_loan(db, loan),
+                             "loan.settled", "Préstamo liquidado",
+                             f"Su préstamo {loan.id} quedó totalmente "
+                             "liquidado.")
     return schemas.PaymentOut.model_validate(payment)
 
 
@@ -314,6 +338,27 @@ def loan_settlement(loan_id: str, request: Request,
     )
 
 
+@router.get("/loans/{loan_id}/payments", response_model=list[schemas.PaymentOut])
+def list_loan_payments(loan_id: str,
+                       db: Session = Depends(get_db),
+                       user: models.User = Depends(deps.require_permission(
+                           Permission.loan_read))):
+    """Pagos registrados de un préstamo (orden: payment_date, id).
+
+    Fase 5: alimenta la tabla de pagos del panel staff y los botones de
+    descarga de recibos. RBAC: loan_read (mismo umbral que los PDF).
+    """
+    loan = _get_loan(db, user, loan_id)
+    rows = db.scalars(
+        select(models.LoanPayment).where(
+            models.LoanPayment.company_id == loan.company_id,
+            models.LoanPayment.loan_id == loan.id,
+        ).order_by(models.LoanPayment.payment_date,
+                    models.LoanPayment.id)
+    ).all()
+    return [schemas.PaymentOut.model_validate(p) for p in rows]
+
+
 @router.get("/loans/{loan_id}/contract.pdf")
 def loan_contract_pdf(loan_id: str, request: Request,
                       db: Session = Depends(get_db),
@@ -346,3 +391,95 @@ def loan_contract_pdf(loan_id: str, request: Request,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+# ---------------------------------------------------------------------------
+# Fase 5: documentos informativos de marca (PDF). RBAC: loan_read. El estado
+# vivo se deriva con rebuild_view (fuente única de verdad); el logo se resuelve
+# con degradación elegante (None si falta/corrompe).
+# ---------------------------------------------------------------------------
+
+
+def _pdf_response(pdf: bytes, filename: str) -> Response:
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/loans/{loan_id}/certificate.pdf")
+def loan_certificate_pdf(loan_id: str, request: Request,
+                         db: Session = Depends(get_db),
+                         user: models.User = Depends(deps.require_permission(
+                             Permission.loan_read))):
+    """Certificado de préstamo: condiciones + estado vivo del motor (Fase 5)."""
+    from app.services import files as files_svc
+    from app.services.documents_pdf import build_certificate_pdf
+
+    loan = _get_loan(db, user, loan_id)
+    company = db.get(models.Company, loan.company_id)
+    view = _rebuild_view(db, loan)
+    pdf = build_certificate_pdf(
+        company=company, client=loan.client, loan=loan, view=view,
+        logo_bytes=files_svc.logo_bytes_for(db, company))
+    deps.audit(db, user, "loan.certificate_generated", entity="loan",
+               entity_id=loan.id,
+               ip_address=request.client.host if request.client else None)
+    db.commit()
+    return _pdf_response(pdf, f"certificado-{loan.id}.pdf")
+
+
+@router.get("/loans/{loan_id}/payments/{payment_id}/receipt.pdf")
+def payment_receipt_pdf(loan_id: str, payment_id: str,
+                        request: Request, db: Session = Depends(get_db),
+                        user: models.User = Depends(deps.require_permission(
+                            Permission.loan_read))):
+    """Recibo de un pago individual con contexto del préstamo/cliente (Fase 5).
+
+    El pago debe pertenecer al préstamo indicado; si no → 404 (sin fuga de
+    existencia: el aislamiento por empresa ya se aplicó en _get_loan).
+    """
+    from app.services import files as files_svc
+    from app.services.documents_pdf import build_receipt_pdf
+
+    loan = _get_loan(db, user, loan_id)
+    company = db.get(models.Company, loan.company_id)
+    payment = db.scalar(
+        select(models.LoanPayment).where(
+            models.LoanPayment.id == payment_id,
+            models.LoanPayment.loan_id == loan.id,
+            models.LoanPayment.company_id == loan.company_id,
+        )
+    )
+    if payment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pago no encontrado")
+    pdf = build_receipt_pdf(
+        company=company, client=loan.client, loan=loan, payment=payment,
+        logo_bytes=files_svc.logo_bytes_for(db, company))
+    deps.audit(db, user, "payment.receipt_generated", entity="payment",
+               entity_id=payment.id, detail=f"loan={loan.id}",
+               ip_address=request.client.host if request.client else None)
+    db.commit()
+    return _pdf_response(pdf, f"recibo-{payment.id}.pdf")
+
+
+@router.get("/loans/{loan_id}/balance-letter.pdf")
+def loan_balance_letter_pdf(loan_id: str, request: Request,
+                            db: Session = Depends(get_db),
+                            user: models.User = Depends(deps.require_permission(
+                                Permission.loan_read))):
+    """Carta de saldo: situación de cuenta actual + tabla (Fase 5)."""
+    from app.services import files as files_svc
+    from app.services.documents_pdf import build_balance_letter_pdf
+
+    loan = _get_loan(db, user, loan_id)
+    company = db.get(models.Company, loan.company_id)
+    view = _rebuild_view(db, loan)
+    pdf = build_balance_letter_pdf(
+        company=company, client=loan.client, loan=loan, view=view,
+        logo_bytes=files_svc.logo_bytes_for(db, company))
+    deps.audit(db, user, "loan.balance_letter_generated", entity="loan",
+               entity_id=loan.id,
+               ip_address=request.client.host if request.client else None)
+    db.commit()
+    return _pdf_response(pdf, f"carta-saldo-{loan.id}.pdf")

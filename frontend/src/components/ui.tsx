@@ -102,6 +102,39 @@ export function Input({ className = '', ...rest }: InputHTMLAttributes<HTMLInput
   return <input className={`${inputCls} ${className}`} {...rest} />
 }
 
+/** Input que solo admite dígitos (cédula, RNC, montos numéricos). */
+export function DigitsInput({ className = '', onChange, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      {...rest}
+      className={`${inputCls} ${className}`}
+      inputMode="numeric"
+      onChange={(e) => {
+        const max = e.target.maxLength
+        let clean = e.target.value.replace(/\D/g, '')
+        if (max > 0) clean = clean.slice(0, max)
+        e.target.value = clean
+        onChange?.(e)
+      }}
+    />
+  )
+}
+
+/** Input de teléfono: dígitos, "+", espacios, guiones y paréntesis. */
+export function PhoneInput({ className = '', onChange, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      {...rest}
+      className={`${inputCls} ${className}`}
+      inputMode="tel"
+      onChange={(e) => {
+        e.target.value = e.target.value.replace(/[^0-9+\-()\s]/g, '')
+        onChange?.(e)
+      }}
+    />
+  )
+}
+
 export function Select({ className = '', children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select className={`${inputCls} ${className}`} {...rest}>{children}</select>

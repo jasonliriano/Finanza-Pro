@@ -4,9 +4,9 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Iterator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
 
@@ -56,3 +56,31 @@ def get_db():
         raise
     finally:
         db.close()
+
+
+def ensure_columns(engine: Engine) -> None:
+    """ALTER idempotente para columnas nuevas en tablas existentes (Fase 25).
+
+    El proyecto no usa Alembic: ``Base.metadata.create_all`` crea tablas
+    nuevas pero NO añade columnas a tablas ya existentes (BD de desarrollo
+    con esquema antiguo). Este helper compara el metadata de los modelos
+    contra el esquema real y ejecuta ``ALTER TABLE ... ADD COLUMN`` para
+    cada columna faltante. Todas las columnas nuevas de los modelos son
+    NULLable o tienen default en Python, de modo que el ALTER nunca viola
+    filas existentes. Idempotente: se puede llamar en cada arranque.
+    """
+    from app.models import Base  # import local: evita ciclos de importación
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue  # create_all la creará completa
+            existing = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in existing:
+                    continue
+                coltype = col.type.compile(engine.dialect)
+                conn.execute(text(
+                    f"ALTER TABLE {table.name} ADD COLUMN "
+                    f"{col.name} {coltype}"))

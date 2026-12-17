@@ -9,6 +9,7 @@ import {
 import { purgeApiCache } from '../pwa'
 import type { LoginResponse, PortalRegisterIn, TokenPair, UserOut } from '../api/types'
 import { permissionsForRole, type Permission } from './rbac'
+import { clearImpersonationBackup } from './impersonation'
 
 interface AuthState {
   user: UserOut | null
@@ -50,12 +51,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // automáticamente ante 401 si hay refresh token válido).
   useEffect(() => {
     void refreshUser()
-    return onSessionLost(() => setUser(null))
+    // Fase 28: si la sesión muere (refresh inválido), descarta cualquier
+    // respaldo de suplantación obsoleto para no mostrar el banner indebido.
+    return onSessionLost(() => {
+      clearImpersonationBackup()
+      setUser(null)
+    })
   }, [refreshUser])
 
   const login = useCallback(async (email: string, password: string): Promise<'ok' | 'needs_2fa'> => {
     const res = await api<LoginResponse>('/api/auth/login', { method: 'POST', body: { email, password } })
     if (res.requires_2fa) return 'needs_2fa'
+    clearImpersonationBackup()
     setTokens(res.access_token, res.refresh_token)
     await refreshUser()
     return 'ok'
@@ -63,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login2fa = useCallback(async (email: string, password: string, code: string) => {
     const res = await api<LoginResponse>('/api/auth/2fa/login', { method: 'POST', body: { email, password, totp_code: code } })
+    clearImpersonationBackup()
     setTokens(res.access_token, res.refresh_token)
     await refreshUser()
   }, [refreshUser])
@@ -72,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Fase 23 (P1.8): sesión nueva en el mismo navegador → purgar la caché
     // de API del service worker (no mezclar datos de empresas anteriores).
     purgeApiCache()
+    clearImpersonationBackup()
     setTokens(pair.access_token, pair.refresh_token)
     await refreshUser()
   }, [refreshUser])
@@ -79,8 +88,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Fase 24: registro de cliente del portal (código de invitación → TokenPair).
   // Mismo patrón que registerCompany: purga de caché + tokens + refreshUser.
   const portalRegister = useCallback(async (payload: PortalRegisterIn) => {
-    const pair = await api<TokenPair>('/api/portal/register', { method: 'POST', body: payload })
+    const pair = await api<PortalRegisterIn extends never ? never : TokenPair>('/api/portal/register', { method: 'POST', body: payload })
     purgeApiCache()
+    clearImpersonationBackup()
     setTokens(pair.access_token, pair.refresh_token)
     await refreshUser()
   }, [refreshUser])
@@ -92,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       /* logout remoto best-effort */
     }
+    clearImpersonationBackup()
     clearTokens()
     setUser(null)
   }, [])

@@ -191,3 +191,12 @@ export const IconTicket = make(
     <path d="M13 7v2M13 11v2M13 15v2" strokeDasharray="1 3" />
   </>,
 )
+
+// Fase 25: imágenes de garantías (miniaturas + visor).
+export const IconImage = make(
+  <>
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <circle cx="8.5" cy="8.5" r="1.5" />
+    <path d="m21 15-5-5L5 21" />
+  </>,
+)
