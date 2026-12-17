@@ -1,6 +1,6 @@
 # Fase 20: CI continuo.
 #
-#   - backend:  pytest (213 pruebas) sobre una matriz de Python 3.12/3.13/3.14
+#   - backend:  pytest (328 pruebas) sobre una matriz de Python 3.12/3.13/3.14
 #   - frontend: tsc + build de producción con Node 22, artefacto dist subido
 #   - docker:   construcción de la imagen de producción + smoke test HTTP
 #               contra el contenedor real (health, SPA, 404 JSON, login)
@@ -38,7 +38,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
-      - name: pytest (213 pruebas)
+      - name: pytest (328 pruebas)
         working-directory: backend
         run: python -m pytest tests/ -q -p no:warnings
 
@@ -76,9 +76,14 @@ jobs:
       - name: Smoke test del contenedor
         run: |
           set -euo pipefail
+          # FP_BOOTSTRAP_SUPERADMIN_EMAIL debe fijarse igual que en producción:
+          # el .env del NAS anula el email bootstrap a superadmin@finanza.pro.
+          # Sin este override, el bootstrap crearía la cuenta con el email
+          # default (jasonliriano11@gmail.com) y el login del smoke daría 401.
           docker run -d --name fp-ci -p 8391:8000 \
             -e FP_SECRET_KEY=ci-smoke-key \
             -e FP_ENVIRONMENT=production \
+            -e FP_BOOTSTRAP_SUPERADMIN_EMAIL=superadmin@finanza.pro \
             -e FP_BOOTSTRAP_SUPERADMIN_PASSWORD='Ci!Smoke2024' \
             finanza-pro:ci
           healthy=""
