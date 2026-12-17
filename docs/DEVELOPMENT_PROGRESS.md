@@ -26,6 +26,9 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 18. Pruebas integrales | ✅ Completada (9 journeys E2E cruzando módulos: ciclo de préstamo, solicitud pública, aislamiento multiempresa, matriz RBAC, guarda de admin, cobranza, balance contable, inversiones, consistencia de reportes) |
 | 19. Producción / despliegue | ✅ Completada (backend sirve el SPA compilado en mismo origen con fallback SPA; CORS configurable; docker-compose Postgres; `.env.example`; Dockerfile multi-stage; docs/DEPLOYMENT.md) |
 | 20. CI continuo | ✅ Completada (GitHub Actions: pytest en matriz Python 3.12/3.13/3.14, build del frontend con Node 22 + artefacto dist, construcción de imagen Docker + smoke test HTTP del contenedor; fix de permisos no-root en Dockerfile) |
+| 21. Cierre / v1.0.0 | ✅ Completada (LICENSE MIT, CHANGELOG.md, tag anotado v1.0.0, GitHub Release; suite 213/213 + CI verde en los 5 jobs) |
+
+**Proyecto cerrado en v1.0.0.** 21 fases, 213 pruebas, CI continuo verde.
 
 ## Decisiones de diseño
 

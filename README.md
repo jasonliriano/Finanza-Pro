@@ -90,3 +90,12 @@ bootstrap en `.env`.
   libro de auditoría.
 
 Registro completo de decisiones: [docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md).
+
+## Estado del proyecto
+
+**v1.0.0** — primera versión estable (cierre del proyecto). Historial de
+versiones en [CHANGELOG.md](CHANGELOG.md).
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Jason Liriano.
