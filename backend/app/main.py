@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict, deque
+from pathlib import Path
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
 from app.config import settings
@@ -45,7 +47,8 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
+        allow_origins=[o.strip() for o in settings.cors_origins.split(",")
+                       if o.strip()],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -109,7 +112,56 @@ def create_app() -> FastAPI:
     def health() -> dict:
         return {"status": "ok", "app": settings.app_name, "env": settings.environment}
 
+    _mount_frontend(app)
+
     return app
+
+
+def _resolve_static_dir() -> Path | None:
+    """Directorio del build del frontend (debe contener index.html).
+
+    FP_STATIC_DIR explícito tiene prioridad; si está vacío se autodetecta
+    <repo>/frontend/dist (parents[2] de app/main.py). Si no existe, el
+    backend queda solo-API (comportamiento histórico).
+    """
+    candidates: list[Path] = []
+    if settings.static_dir:
+        candidates.append(Path(settings.static_dir))
+    candidates.append(Path(__file__).resolve().parents[2] / "frontend" / "dist")
+    for cand in candidates:
+        if (cand / "index.html").is_file():
+            return cand
+    return None
+
+
+def _mount_frontend(app: FastAPI) -> None:
+    """Fase 19: sirve el SPA compilado desde el backend (mismo origen).
+
+    - /assets montado con StaticFiles (nombres con hash de contenido).
+    - Fallback SPA: cualquier GET no-/api sin extensión de archivo devuelve
+      index.html (el router de React resuelve la ruta); las rutas /api/*
+      desconocidas siguen devolviendo 404 JSON. Las rutas PWA (/sw.js,
+      /manifest.webmanifest, /icons/*) están registradas antes y ganan.
+    """
+    static_dir = _resolve_static_dir()
+    if static_dir is None:
+        return
+
+    assets = static_dir / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
+
+    index_html = static_dir / "index.html"
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa_fallback(full_path: str) -> FileResponse:
+        last = full_path.rsplit("/", 1)[-1]
+        if full_path.startswith("api/") or "." in last:
+            # Las rutas de API desconocidas mantienen el 404 JSON estándar;
+            # las peticiones a archivos inexistentes (.js/.png/...) también.
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail="No encontrado")
+        return FileResponse(str(index_html))
 
 
 def _seed_superadmin() -> None:

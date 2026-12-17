@@ -1,0 +1,18 @@
+# Contexto de Docker: excluir artefactos que no deben entrar en la imagen.
+.git
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.venv
+**/venv
+*.db
+*.db-shm
+*.db-wal
+**/node_modules
+frontend/dist
+backend/finanza.db*
+.env
+.env.*
+!.env.example
+.idea
+.vscode

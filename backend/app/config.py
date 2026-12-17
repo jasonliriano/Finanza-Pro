@@ -20,9 +20,17 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./finanza.db"
     echo_sql: bool = False
 
-    cors_origins: str = "*"
+    # CORS vacío por defecto: el despliegue de producción es mismo origen
+    # (el backend sirve el SPA compilado, ver Fase 19) y no hace falta CORS.
+    # Solo fijar FP_CORS_ORIGINS si el frontend se sirve desde otro origen.
+    cors_origins: str = ""
     rate_limit_per_minute: int = 120
     max_upload_bytes: int = 10 * 1024 * 1024
+
+    # Directorio del build del frontend (debe contener index.html). Vacío =
+    # autodetección en <repo>/frontend/dist relativo a app/main.py. Si el
+    # build existe, el backend lo sirve: /assets montado + fallback SPA.
+    static_dir: str = ""
 
     bootstrap_superadmin_email: str = "superadmin@finanza.pro"
     bootstrap_superadmin_password: str = "ChangeMe!2024"

@@ -24,6 +24,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 16. Superadmin | ✅ Completada (ciclo de vida de empresas active/suspended/closed aplicado en CADA request, visión global de usuarios, métricas de plataforma, bloqueo inmediato de tenants suspendidos) |
 | 17. Seguridad / Auditoría | ✅ Completada (guard ORM append-only, endpoint de auditoría con filtros/RBAC, headers de seguridad + HSTS en production, rate limiting 429 con headers, revocación por cambio de contraseña) |
 | 18. Pruebas integrales | ✅ Completada (9 journeys E2E cruzando módulos: ciclo de préstamo, solicitud pública, aislamiento multiempresa, matriz RBAC, guarda de admin, cobranza, balance contable, inversiones, consistencia de reportes) |
+| 19. Producción / despliegue | ✅ Completada (backend sirve el SPA compilado en mismo origen con fallback SPA; CORS configurable; docker-compose Postgres; `.env.example`; Dockerfile multi-stage; docs/DEPLOYMENT.md) |
 
 ## Decisiones de diseño
 
@@ -181,6 +182,16 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - **Consistencia de reportes**: portfolio totals cuadran con la suma de préstamos (principal 200000, total_paid reflecta pagos); monthly-flow: desemboros del mes de `approved_at` == 200000, cobros del mes de `payment_date`; aging detecta mora de cuotas impagas.
 - **Suite completa: 207 passed / 0 failed** (198 anteriores + 9 E2E).
 
+### Producción / despliegue (Fase 19)
+- **Mismo origen por diseño**: el backend sirve el SPA compilado; no hay segundo servicio web ni CORS. `_mount_frontend()` en `app/main.py` monta `/assets` con `StaticFiles` y registra un catch-all GET `/{full_path:path}` que devuelve `index.html` solo para rutas sin extensión de archivo y no-/api (las rutas `/api/*` desconocidas mantienen 404 JSON; los archivos inexistentes también). El catch-all se registra DESPUÉS de los routers, por lo que las rutas PWA (`/sw.js`, `/manifest.webmanifest`, `/icons/*`) y la API ganan.
+- **Autodetección del build**: `_resolve_static_dir()` busca `FP_STATIC_DIR` explícito y si no `<repo>/frontend/dist` (parents[2] de app/main.py). Si el build no existe, el backend queda solo-API (comportamiento histórico) — los tests de despliegue se saltan con `skipif` en ese caso.
+- **CORS vacío por defecto** (`cors_origins: str = ""` en Settings): el despliegue mismo origen no emite ningún header `Access-Control-Allow-Origin`. Solo se fija `FP_CORS_ORIGINS` (lista CSV, sin comodín) si el frontend vive en otro origen. `"".split(",")` producía `[""]`, por lo que se filtran las entradas vacías antes de pasarlo a `CORSMiddleware`.
+- **Infraestructura**: `docker-compose.yml` (postgres:16-alpine con healthcheck + volumen `pgdata`; backend con healthcheck sobre `/api/health`, usuario no-root, un solo worker de uvicorn porque el rate limiter es in-memory por proceso). `backend/Dockerfile` multi-stage: `node:22-alpine` compila el SPA → `python:3.12-slim` sirve API+dist en `/app/frontend/dist` (exactamente lo que autodetecta `_resolve_static_dir`). `.dockerignore` evita node_modules/dist/.env en el contexto.
+- **Driver PostgreSQL**: `backend/requirements-prod.txt` (`psycopg[binary]`) separado de `requirements.txt` para no contaminar el entorno de desarrollo/tests con SQLite.
+- **Configuración**: `.env.example` documenta todas las variables FP_ (secret_key, database_url, cors, bootstrap superadmin, static_dir). `docs/DEPLOYMENT.md` detalla las dos opciones de despliegue (compose y sin Docker) y las comprobaciones post-despliegue.
+- **Bug corregido**: `frontend/index.html` enlazaba el favicon a `/icons/any-192`, nombre inexistente en el router PWA (404). Corregido a `/icons/icon-192.png` y rebuild del dist.
+- **Tests**: `backend/tests/test_deployment_phase19.py` (6 tests): raíz y fallback SPA sirven index.html; 404 de API/archivos sigue siendo JSON; assets con hash se sirven con su content-type; CORS ausente por defecto; `FP_CORS_ORIGINS` habilita orígenes explícitos. **Suite completa: 213 passed / 0 failed** (207 anteriores + 6 despliegue).
+
 ## Correcciones realizadas
 1. `LineStatus` convertido a `Enum` puro en `types.py` (estados por identidad).
 2. `mora.py:45` gate de flat_fee corregido.
@@ -202,4 +213,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1; frontend en `frontend/` (`npm install` ya ejecutado). Dev: `cd frontend && npm run dev` (Vite en :5173 con proxy a :8000). Build: `npm run build`.
 - Ejecutar tests backend: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 207 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13, E2E integrales Fase 18: 9). Frontend Fase 3: `tsc --noEmit` limpio + build de producción OK.
+- **Estado actual: 213 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13, E2E integrales Fase 18: 9, despliegue Fase 19: 6). Frontend Fase 3: `tsc --noEmit` limpio + build de producción OK.
