@@ -8,7 +8,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 |---|---|
 | 1. Arquitectura | ✅ Completada |
 | 2. Infra / Auth / Multiempresa | ✅ Completada |
-| 3. Frontend | ⏳ Pendiente (backend priorizado; frontend se construye sobre API estable) |
+| 3. Frontend | ✅ Completada (React 18 + TS + Vite 5 + Tailwind 3; 15 páginas, build limpio) |
 | 4. Clientes | ✅ Completada |
 | 5. Motor financiero | ✅ Completada (43/43 tests de motor) |
 | 6. Préstamos | ✅ Completada (ciclo de vida, pagos, reestructuración, liquidación) |
@@ -151,9 +151,19 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Cambio de contraseña revoca TODOS los refresh tokens del usuario (verificado: el refresh viejo queda 401).
 - 12 tests (`test_security_phase17.py`): guard ORM (UPDATE/DELETE → RuntimeError, fila intacta tras rollback), RBAC audit_read, filtros entity/actor/action/fechas, paginación/orden, no-recursión de lecturas, aislamiento cross-company + visión global del superadmin, headers presentes, HSTS solo en production, headers en 429, login fantasma auditado con NULL, revocación por cambio de contraseña.
 
-### Frontend / UI
-- Paleta fija: #10243A, #2563EB, #10B981, #F5F7FA, #FFFFFF, #1E293B, #64748B, #DC2626. Temas claro/oscuro. Iconos SVG (nunca emojis).
-- Dinero y tasas viajan como string JSON con patrón `^\d+(\.\d{1,6})?$` — nunca float en la API.
+### Frontend / UI (Fase 3)
+- **Stack**: React 18 + TypeScript + Vite 5 + Tailwind 3 + react-router-dom 6 en `frontend/`. Build de producción verificado (`tsc -b && vite build`): 270 KB JS / 77 KB gzip.
+- **Tokens de color Tailwind** (no usar hex crudos en páginas): `navy=#10243A, brand=#2563EB, mint=#10B981, paper=#F5F7FA, ink=#1E293B, slate2=#64748B, danger=#DC2626`. Iconos SVG propios (`components/icons.tsx`), nunca emojis.
+- **Dinero como string** de extremo a extremo: `api/types.ts` espeja el contrato Pydantic con dinero/tasas en `string`; `format.ts` formatea con aritmética de dígitos enteros (sin float) y `isValidMoneyInput` valida `^\d+(\.\d{1,6})?$` antes de enviar.
+- **RBAC espejo solo UX** (`auth/rbac.ts`): el menú y los guards filtran por rol, pero el backend es la fuente de verdad; un 403 se muestra como error. `useAuth()` del AuthContext expone `can(perm)` e `isSuperadmin`.
+- **Cliente HTTP** (`api/client.ts`): reintent UNA vez ante 401 con refresh single-flight, excepto las rutas de credenciales (`/api/auth/login`, `/api/auth/2fa/login`, `/api/auth/register-company`) que nunca reintentan. Tokens en localStorage `fp_access`/`fp_refresh`; pérdida de sesión notifica vía `onSessionLost`.
+- **Proxy Vite dev**: `/api`, `/sw.js`, `/manifest.webmanifest`, `/icons` → `http://127.0.0.1:8000` (mismo origen, service worker PWA en scope raíz). Smoke test end-to-end verificado: registro 201, login 200, RBAC 403 en `/api/superadmin/*` para company_admin.
+- **Hooks**: `useFetch<T>(path|null)` con abort + guard de epoch (path null = sin request); `useAction()` para mutaciones (busy/error/ok/reset/run). Los guards de formulario validan localmente y llaman `action.reset()` para silenciar el error obsoleto.
+- **Primitivos UI** (`components/ui.tsx`): `Button({variant: primary|secondary|ghost|danger|success, busy})` — SIN prop `size`; `Badge({value})` con mapa de colores por estado; `Modal({title, onClose, wide})`; `Table/Td`, `Card`, `PageHeader`, `Field/Input/Select/Textarea`, `ErrorBox/OkBox`, `Spinner`, `EmptyState`, `MoneyCell`.
+- **Rutas** (`App.tsx`): públicas `/login` y `/apply/:token` (formulario público de solicitud, sin auth; la moneda la fija el backend desde Company); el resto autenticado bajo `RequireAuth` + `Layout`; `/platform` solo superadmin; catch-all → `/`.
+- **Patrones de página**: búsqueda con debounce 250 ms vía `useEffect`; Dashboard degrada con elegancia según permisos (tarjetas de cartera/cobranzas ocultas en 403); guards de identidad: `cedula` exige nombre+apellidos, `rnc` exige razón social (el backend lo aplica; el formulario guía).
+- **PATCH de usuarios usa query params** (`?active=`, `?role=`), no body — espeja el contrato del router; el backend rechaza crear superadmin y degradar al último company_admin activo (la UI deshabilita esas acciones sobre la propia fila).
+- **2FA en Settings** en dos pasos: `POST /api/auth/2fa/enable/start {password}` → `{secret, provisioning_uri}` (se muestra el secreto Base32 con botón de copiado), luego `confirm {password, totp_code}` (6 dígitos). Cambio de contraseña revoca todas las sesiones → la UI fuerza logout y redirige a `/login`.
 
 ## Correcciones realizadas
 1. `LineStatus` convertido a `Enum` puro en `types.py` (estados por identidad).
@@ -174,6 +184,6 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 
 ## Entorno
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
-- Node 22.22.1 (frontend pendiente).
-- Ejecutar tests: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 198 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13).
+- Node 22.22.1; frontend en `frontend/` (`npm install` ya ejecutado). Dev: `cd frontend && npm run dev` (Vite en :5173 con proxy a :8000). Build: `npm run build`.
+- Ejecutar tests backend: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
+- **Estado actual: 198 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13). Frontend Fase 3: `tsc --noEmit` limpio + build de producción OK.

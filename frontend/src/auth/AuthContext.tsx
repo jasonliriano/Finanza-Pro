@@ -1,0 +1,114 @@
+import {
+  createContext, useCallback, useContext, useEffect, useMemo, useState,
+} from 'react'
+import type { ReactNode } from 'react'
+import {
+  ApiError, api, clearTokens, getAccessToken, onSessionLost, setTokens,
+} from '../api/client'
+import type { TokenPair, UserOut } from '../api/types'
+import { permissionsForRole, type Permission } from './rbac'
+
+interface AuthState {
+  user: UserOut | null
+  loading: boolean
+  login: (email: string, password: string) => Promise<'ok' | 'needs_2fa'>
+  login2fa: (email: string, password: string, code: string) => Promise<void>
+  registerCompany: (payload: Record<string, unknown>) => Promise<void>
+  logout: () => Promise<void>
+  refreshUser: () => Promise<void>
+  can: (perm: Permission) => boolean
+  isSuperadmin: boolean
+}
+
+const Ctx = createContext<AuthState | null>(null)
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<UserOut | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const refreshUser = useCallback(async () => {
+    if (!getAccessToken()) {
+      setUser(null)
+      setLoading(false)
+      return
+    }
+    try {
+      const me = await api<UserOut>('/api/auth/me')
+      setUser(me)
+    } catch {
+      setUser(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  // Restaurar sesión al montar (el cliente HTTP refresca el access token
+  // automáticamente ante 401 si hay refresh token válido).
+  useEffect(() => {
+    void refreshUser()
+    return onSessionLost(() => setUser(null))
+  }, [refreshUser])
+
+  const login = useCallback(async (email: string, password: string): Promise<'ok' | 'needs_2fa'> => {
+    const res = await api<{ access_token: string; refresh_token: string | null; requires_2fa: boolean }>(
+      '/api/auth/login', { method: 'POST', body: { email, password } },
+    )
+    if (res.requires_2fa) return 'needs_2fa'
+    setTokens(res.access_token, res.refresh_token)
+    await refreshUser()
+    return 'ok'
+  }, [refreshUser])
+
+  const login2fa = useCallback(async (email: string, password: string, code: string) => {
+    const res = await api<{ access_token: string; refresh_token: string | null }>(
+      '/api/auth/2fa/login', { method: 'POST', body: { email, password, totp_code: code } },
+    )
+    setTokens(res.access_token, res.refresh_token)
+    await refreshUser()
+  }, [refreshUser])
+
+  const registerCompany = useCallback(async (payload: Record<string, unknown>) => {
+    const pair = await api<TokenPair>('/api/auth/register-company', { method: 'POST', body: payload })
+    setTokens(pair.access_token, pair.refresh_token)
+    await refreshUser()
+  }, [refreshUser])
+
+  const logout = useCallback(async () => {
+    try {
+      const rt = localStorage.getItem('fp_refresh')
+      if (rt) await api('/api/auth/logout', { method: 'POST', body: { refresh_token: rt } })
+    } catch {
+      /* logout remoto best-effort */
+    }
+    clearTokens()
+    setUser(null)
+  }, [])
+
+  const can = useCallback((perm: Permission): boolean => {
+    if (!user) return false
+    if (user.role === 'superadmin') return true // el backend le da '*'
+    return permissionsForRole(user.role).includes(perm)
+  }, [user])
+
+  const value = useMemo<AuthState>(() => ({
+    user,
+    loading,
+    login,
+    login2fa,
+    registerCompany,
+    logout,
+    refreshUser,
+    can,
+    isSuperadmin: user?.role === 'superadmin',
+  }), [user, loading, login, login2fa, registerCompany, logout, refreshUser, can])
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+export function useAuth(): AuthState {
+  const ctx = useContext(Ctx)
+  if (!ctx) throw new Error('useAuth fuera de AuthProvider')
+  return ctx
+}
+
+export { ApiError }

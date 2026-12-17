@@ -8,6 +8,8 @@ venv/
 
 # Bases de datos de desarrollo
 *.db
+*.db-shm
+*.db-wal
 *.sqlite3
 
 # Node / frontend

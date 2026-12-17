@@ -1,0 +1,137 @@
+/**
+ * Layout autenticado: barra lateral (escritorio) + cabecera móvil con menú
+ * desplegable. La navegación se filtra por permisos (UX; el backend manda).
+ */
+import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { NavLink, useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
+import type { Permission } from '../auth/rbac'
+import {
+  IconBarChart, IconBell, IconBanknote, IconBook, IconGlobe, IconHome, IconInbox,
+  IconLogout, IconPhone, IconSearch, IconShield, IconTrendingUp, IconUsers,
+} from './icons'
+
+interface NavItem {
+  to: string
+  label: string
+  icon: ReactNode
+  perm?: Permission
+  superadminOnly?: boolean
+}
+
+export function Layout({ children }: { children: ReactNode }) {
+  const { user, can, isSuperadmin, logout } = useAuth()
+  const navigate = useNavigate()
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  // Cierra el menú móvil al cambiar de ruta.
+  useEffect(() => { setMenuOpen(false) }, [user])
+
+  const items: NavItem[] = [
+    { to: '/', label: 'Panel', icon: <IconHome /> },
+    { to: '/clients', label: 'Clientes', icon: <IconPhone />, perm: 'client_read' },
+    { to: '/loans', label: 'Préstamos', icon: <IconBanknote />, perm: 'loan_read' },
+    { to: '/applications', label: 'Solicitudes', icon: <IconInbox />, perm: 'loan_read' },
+    { to: '/collections', label: 'Cobranzas', icon: <IconSearch />, perm: 'collection_manage' },
+    { to: '/accounting', label: 'Contabilidad', icon: <IconBook />, perm: 'accounting_read' },
+    { to: '/investments', label: 'Inversionistas', icon: <IconTrendingUp />, perm: 'investor_read' },
+    { to: '/reports', label: 'Reportes', icon: <IconBarChart />, perm: 'report_read' },
+    { to: '/notifications', label: 'Notificaciones', icon: <IconBell /> },
+    { to: '/audit', label: 'Auditoría', icon: <IconShield />, perm: 'audit_read' },
+    { to: '/users', label: 'Usuarios', icon: <IconUsers />, perm: 'user_manage' },
+    { to: '/platform', label: 'Plataforma', icon: <IconGlobe />, superadminOnly: true },
+    { to: '/settings', label: 'Mi cuenta', icon: <IconUsers /> },
+  ]
+
+  const visible = items.filter((it) => {
+    if (it.superadminOnly) return isSuperadmin
+    if (!it.perm) return true
+    return can(it.perm)
+  })
+
+  async function doLogout() {
+    await logout()
+    navigate('/login', { replace: true })
+  }
+
+  const navClass = ({ isActive }: { isActive: boolean }) =>
+    `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+      isActive ? 'bg-brand/10 text-brand' : 'text-slate-300 hover:bg-white/5 hover:text-white'
+    }`
+
+  const nav = (
+    <nav className="flex flex-col gap-1">
+      {visible.map((it) => (
+        <NavLink key={it.to} to={it.to} end={it.to === '/'} className={navClass}>
+          {it.icon}
+          <span>{it.label}</span>
+        </NavLink>
+      ))}
+    </nav>
+  )
+
+  return (
+    <div className="min-h-screen bg-paper">
+      {/* Barra lateral escritorio */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-navy lg:flex">
+        <div className="flex items-center gap-2 px-4 py-5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-mint text-white">
+            <IconBanknote className="h-5 w-5" />
+          </span>
+          <div>
+            <div className="text-sm font-bold text-white">Finanza Pro</div>
+            <div className="text-[11px] text-slate-400">Gestión de préstamos</div>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto px-3">{nav}</div>
+        <div className="border-t border-white/10 px-4 py-3">
+          <div className="truncate text-sm font-medium text-white">{user?.full_name}</div>
+          <div className="truncate text-xs text-slate-400">{user?.email} · {user?.role}</div>
+          <button
+            onClick={doLogout}
+            className="mt-2 flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-slate-300 hover:bg-white/5 hover:text-white"
+          >
+            <IconLogout className="h-4 w-4" /> Cerrar sesión
+          </button>
+        </div>
+      </aside>
+
+      {/* Cabecera móvil */}
+      <header className="sticky top-0 z-20 flex items-center justify-between bg-navy px-4 py-3 lg:hidden">
+        <div className="text-sm font-bold text-white">Finanza Pro</div>
+        <button
+          onClick={() => setMenuOpen((v) => !v)}
+          className="rounded-lg p-2 text-slate-300 hover:bg-white/5 hover:text-white"
+          aria-label="Menú"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-5 w-5">
+            <path d="M3 6h18M3 12h18M3 18h18" strokeLinecap="round" />
+          </svg>
+        </button>
+      </header>
+      {menuOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden" onClick={() => setMenuOpen(false)}>
+          <div className="absolute inset-0 bg-black/40" />
+          <div
+            className="absolute inset-y-0 left-0 w-64 overflow-y-auto bg-navy p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 text-sm font-bold text-white">Finanza Pro</div>
+            {nav}
+            <button
+              onClick={doLogout}
+              className="mt-4 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-white/5"
+            >
+              <IconLogout className="h-4 w-4" /> Cerrar sesión
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className="px-4 py-6 lg:ml-60 lg:px-8">
+        <div className="mx-auto max-w-6xl">{children}</div>
+      </main>
+    </div>
+  )
+}
