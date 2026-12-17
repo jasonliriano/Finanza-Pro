@@ -7,6 +7,7 @@
  * - Errores: FastAPI devuelve {detail: ...} (string o lista de validación
  *   422). Se normaliza a ApiError con status + mensaje legible.
  */
+import { purgeApiCache } from '../pwa'
 
 export class ApiError extends Error {
   status: number
@@ -35,6 +36,10 @@ export function setTokens(access: string, refresh: string | null): void {
 export function clearTokens(): void {
   localStorage.removeItem(ACCESS_KEY)
   localStorage.removeItem(REFRESH_KEY)
+  // Fase 23 (P1.8): al cerrar sesión / perder la sesión, purgar las
+  // respuestas /api/* cacheadas por el service worker (sin fuga entre
+  // cuentas del mismo navegador). Best-effort: sin SW no hay nada que purgar.
+  purgeApiCache()
 }
 
 /** Notifica al AuthContext cuando el refresh falla de verdad (sesión muerta). */

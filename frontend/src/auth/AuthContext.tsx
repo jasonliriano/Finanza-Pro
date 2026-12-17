@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import {
   ApiError, api, clearTokens, getAccessToken, onSessionLost, setTokens,
 } from '../api/client'
+import { purgeApiCache } from '../pwa'
 import type { TokenPair, UserOut } from '../api/types'
 import { permissionsForRole, type Permission } from './rbac'
 
@@ -69,6 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const registerCompany = useCallback(async (payload: Record<string, unknown>) => {
     const pair = await api<TokenPair>('/api/auth/register-company', { method: 'POST', body: payload })
+    // Fase 23 (P1.8): sesión nueva en el mismo navegador → purgar la caché
+    // de API del service worker (no mezclar datos de empresas anteriores).
+    purgeApiCache()
     setTokens(pair.access_token, pair.refresh_token)
     await refreshUser()
   }, [refreshUser])

@@ -1,9 +1,9 @@
 """Fase 15 — PWA: manifest web, service worker e íconos generados.
 
 La infraestructura PWA se sirve desde el backend (fuente única de verdad):
-el futuro frontend Vite registrará ``/sw.js`` y enlazará
-``/manifest.webmanifest``. Los íconos PNG se generan con Pillow en memoria
-y se cachean a nivel de módulo (sin binarios en el repositorio).
+el frontend Vite registrará ``/sw.js`` y enlazará ``/manifest.webmanifest``.
+Los íconos PNG se generan con Pillow en memoria y se cachean a nivel de módu
+lo (sin binarios en el repositorio).
 
 Decisiones:
 - Las rutas PWA viven FUERA del prefijo ``/api/``: el rate limiting solo
@@ -14,6 +14,12 @@ Decisiones:
   (requisito para que las actualizaciones del SW se propaguen).
 - El manifest usa la paleta fija del proyecto: theme_color #10243A
   (marca oscura) y background_color #F5F7FA.
+
+Fase 23 (P1): el SW precachea el shell del SPA ("/") para arranque
+offline, sirve las navegaciones con network-first + respaldo al shell
+cacheado, y acepta el mensaje "fp:clear-api-cache" que el frontend
+envía al cerrar sesión para purgar las respuestas /api/* cacheadas
+(sin fuga de datos entre cuentas del mismo navegador).
 """
 from __future__ import annotations
 
@@ -29,12 +35,19 @@ BRAND_DARK = "#10243A"
 BRAND_GREEN = "#10B981"
 BG_LIGHT = "#F5F7FA"
 
-SW_JS = """// FINANZA PRO — Service worker (Fase 15)
-// Estrategia: precache del shell PWA; API GET network-first con respaldo
-// offline; estáticos cache-first. Las rutas de autenticación NUNCA se
-// cachean (no se almacena ningún credencial ni respuesta de auth).
-const CACHE = "finanza-pro-v1";
+SW_JS = """// FINANZA PRO — Service worker (Fase 15; Fase 23: shell SPA + purga por cuenta)
+// Estrategia:
+//  - Precache del shell SPA ("/") + manifest + íconos: arranque offline.
+//  - Navegaciones del SPA: network-first; sin red → shell cacheado (la
+//    app arranca offline con los assets ya cacheados de la última visita).
+//  - API GET: network-first; solo respuestas OK se guardan para offline.
+//    Las rutas de autenticación NUNCA se cachean (sin credenciales en caché).
+//  - Estáticos con hash de contenido: cache-first (inmutables).
+//  - Al cerrar sesión el frontend envía "fp:clear-api-cache": se purgan las
+//    respuestas /api/* para que no queden datos de una cuenta en otra.
+const CACHE = "finanza-pro-v2";
 const PRECACHE = [
+  "/",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -87,26 +100,65 @@ self.addEventListener("fetch", (event) => {
   // Autenticación nunca se cachea ni se sirve desde caché.
   if (url.pathname.startsWith("/api/auth/")) return;
 
-  if (url.pathname.startsWith("/api/")) {
-    // API GET: network-first; guarda respuesta exitosa para offline.
+  if (req.mode === "navigate") {
+    // Navegación del SPA: network-first; sin red, el shell cacheado.
     event.respondWith(
       fetch(req)
         .then((resp) => {
           const copy = resp.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copy));
+          caches.open(CACHE).then((cache) => cache.put("/", copy));
+          return resp;
+        })
+        .catch(() => caches.match("/")
+          .then((shell) => shell || offlineResponse()))
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/")) {
+    // API GET: network-first; guarda solo respuestas OK para offline.
+    event.respondWith(
+      fetch(req)
+        .then((resp) => {
+          if (resp.ok) {
+            const copy = resp.clone();
+            caches.open(CACHE).then((cache) => cache.put(req, copy));
+          }
           return resp;
         })
         .catch(() => caches.match(req)
           .then((cached) => cached || offlineResponse()))
     );
-  } else {
-    // Estáticos: cache-first con respaldo de red.
-    event.respondWith(
-      caches.match(req)
-        .then((cached) => cached || fetch(req)
-          .catch(() => offlineResponse()))
-    );
+    return;
   }
+
+  // Estáticos (assets con hash de contenido): cache-first.
+  event.respondWith(
+    caches.match(req)
+      .then((cached) => cached || fetch(req)
+        .catch(() => offlineResponse()))
+  );
+});
+
+// El frontend pide la purga de la caché de API al cerrar sesión / perder la
+// sesión (ver frontend/src/pwa.ts). Solo se borran entradas /api/*: el
+// precache del shell (manifest, íconos, "/") se conserva.
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || data.type !== "fp:clear-api-cache") return;
+  event.waitUntil(
+    caches.open(CACHE)
+      .then((cache) => cache.keys())
+      .then((keys) => Promise.all(
+        keys
+          .filter((k) => new URL(k.url).pathname.startsWith("/api/"))
+          .map((k) => cache.delete(k))))
+      .then(() => {
+        if (event.ports && event.ports[0]) {
+          event.ports[0].postMessage({ type: "fp:api-cache-cleared" });
+        }
+      })
+  );
 });
 
 function offlineResponse() {
