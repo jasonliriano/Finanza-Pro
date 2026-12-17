@@ -23,7 +23,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 15. PWA | ✅ Completada (manifest web, service worker, íconos generados con Pillow; rutas fuera del prefijo /api/) |
 | 16. Superadmin | ✅ Completada (ciclo de vida de empresas active/suspended/closed aplicado en CADA request, visión global de usuarios, métricas de plataforma, bloqueo inmediato de tenants suspendidos) |
 | 17. Seguridad / Auditoría | ✅ Completada (guard ORM append-only, endpoint de auditoría con filtros/RBAC, headers de seguridad + HSTS en production, rate limiting 429 con headers, revocación por cambio de contraseña) |
-| 18. Pruebas integrales | ⏳ Pendiente |
+| 18. Pruebas integrales | ✅ Completada (9 journeys E2E cruzando módulos: ciclo de préstamo, solicitud pública, aislamiento multiempresa, matriz RBAC, guarda de admin, cobranza, balance contable, inversiones, consistencia de reportes) |
 
 ## Decisiones de diseño
 
@@ -165,6 +165,22 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - **PATCH de usuarios usa query params** (`?active=`, `?role=`), no body — espeja el contrato del router; el backend rechaza crear superadmin y degradar al último company_admin activo (la UI deshabilita esas acciones sobre la propia fila).
 - **2FA en Settings** en dos pasos: `POST /api/auth/2fa/enable/start {password}` → `{secret, provisioning_uri}` (se muestra el secreto Base32 con botón de copiado), luego `confirm {password, totp_code}` (6 dígitos). Cambio de contraseña revoca todas las sesiones → la UI fuerza logout y redirige a `/login`.
 
+### Pruebas integrales (Fase 18)
+- **Archivo único** `backend/tests/test_e2e_phase18.py` (9 tests): cada test es un journey de negocio completo que atraviesa varios routers usando solo los contratos públicos que consume el frontend. Helpers module-local (convención del repo); de `conftest` solo se importan `_unique_email` y `auth_header`.
+- **Correcciones de contrato detectadas por los E2E** (el backend ya estaba correcto; los E2E fijan el comportamiento):
+  1. `POST /api/public/applications/{token}` valida el body ANTES del token: body inválido → 422 aunque el token sea falso; el 404 por token inexistente solo se alcanza con body válido.
+  2. `POST /api/applications/{id}/approve` y `/reject` exigen body `ApplicationDecisionIn` (notas opcionales): sin body → 422.
+  3. `POST /api/loans` con `client_id` de otra empresa → 404 (no 403: no se revela la existencia del recurso ajeno). Mismo patrón para lecturas cruzadas.
+  4. El endpoint `/api/loans/{id}/status` devuelve el estado del motor en MAYÚSCULAS (ACTIVE/OVERDUE/PAID_OFF) mientras la entidad usa minúsculas; los E2E nunca los confunden.
+  5. `PATCH /api/users/{id}` con `?role=` degradando al último company_admin activo → 400; desactivar la propia cuenta está permitido (200) — la guarda protege el ROL, no la actividad.
+  6. Reporte portfolio `current_balance` baja solo por la porción de CAPITAL de los pagos (asignación interés-primero): pago de 8884.88 sobre primera cuota reduce el saldo 7884.88, no 8884.88.
+- **Matriz RBAC verificada en endpoints reales**: company_admin no puede crear superadmin (422, validator); manager aprueba préstamos pero no escribe contabilidad (403); credit_officer registra pagos pero no aprueba (403); cashier solo lectura de clientes + pagos; collector gestiona casos pero no crea clientes; accountant escribe contabilidad pero no registra pagos (403); auditor lee auditoría/trial-balance pero no escribe (403); rol client sin permisos de negocio (403 en todo); investor solo lectura de inversiones.
+- **Cobranza**: caso sobre préstamo no moroso → 409; caso duplicado abierto → 409; `PATCH ?status=resolved` y luego `/resolve` explícito → 409 (idempotencia por estado); tras resolver, la fila de mora muestra `open_case_id=None` y el summary `open_cases` baja a 0.
+- **Contabilidad**: asientos automáticos (`loan_disbursement`, `payment`) presentes en el libro; trial balance Σ débito == Σ crédito; plan sembrado 1100/1200/1300/2100/4100/4200/5100; manual descuadrado → 422, cuadrado → 201 con `source="manual"`.
+- **Aislamiento multiempresa**: listados, reportes y auditoría nunca cruzan empresas; no-superadmin forzado a su propia `company_id` en `/api/audit/logs`.
+- **Consistencia de reportes**: portfolio totals cuadran con la suma de préstamos (principal 200000, total_paid reflecta pagos); monthly-flow: desemboros del mes de `approved_at` == 200000, cobros del mes de `payment_date`; aging detecta mora de cuotas impagas.
+- **Suite completa: 207 passed / 0 failed** (198 anteriores + 9 E2E).
+
 ## Correcciones realizadas
 1. `LineStatus` convertido a `Enum` puro en `types.py` (estados por identidad).
 2. `mora.py:45` gate de flat_fee corregido.
@@ -186,4 +202,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1; frontend en `frontend/` (`npm install` ya ejecutado). Dev: `cd frontend && npm run dev` (Vite en :5173 con proxy a :8000). Build: `npm run build`.
 - Ejecutar tests backend: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 198 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13). Frontend Fase 3: `tsc --noEmit` limpio + build de producción OK.
+- **Estado actual: 207 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13, E2E integrales Fase 18: 9). Frontend Fase 3: `tsc --noEmit` limpio + build de producción OK.
