@@ -1,4 +1,4 @@
-# Despliegue a producción — Finanza Pro (Fase 24)
+# Despliegue a producción — Finanza Pro (Fase 25)
 
 El modelo de despliegue es **mismo origen** en cada puerto: el backend
 FastAPI sirve además el SPA compilado del **panel proveedor** (`frontend/dist`,
@@ -218,3 +218,50 @@ lo regenera TrueNAS. El script de despliegue de Fase 24
 para añadir el servicio `portal` y el env `FP_TRUST_X_FORWARDED_FOR`. Si
 TrueNAS regenera el compose (update/reinstall de la app), volver a ejecutar
 ese script restaura el servicio `portal`.
+
+## Restructuración Fase 25 en producción: TrueNAS SCALE
+
+Desplegado y verificado en vivo el 2026-12-17 (commit `135df9a`). Script de
+despliegue: `~/.config/finanza-pro/nas_deploy_fase25.py` (mismo flujo de 7
+etapas que el de Fase 24: tarball git-archive → SFTP → swap del fuente
+preservando `.env` → tags de rollback → build de ambas imágenes → parcheo
+idempotente del compose rendered → poll healthy). Smoke test:
+`~/.config/finanza-pro/nas_smoke_fase25.py` (31/31 checks).
+
+### Piezas nuevas de infraestructura en el NAS
+
+- **Volumen nombrado `uploads`** montado en `/app/backend/uploads` del
+  backend (`FP_UPLOAD_DIR=/app/backend/uploads`): persiste las imágenes
+  subidas (logos de empresa, fotos de garantías) entre reconstrucciones de
+  imagen. El parche del compose rendered lo añade de forma idempotente
+  (env + volumen del servicio + volumen de nivel superior).
+- Las columnas nuevas de Fase 25 (perfil de empresa, `impersonated_company_id`
+  en refresh tokens, campos de garantía/colateral) se aplican solas al primer
+  arranque vía `ensure_columns()` (ALTER idempotente, sin Alembic).
+
+### Verificado en vivo (smoke 31/31)
+
+- Health, CSP, SPA proveedor (`:8000`) y SPA portal (`:3001` + proxy `/api`).
+- Login superadmin (en prod el email bootstrap es `superadmin@finanza.pro`,
+  override vía `FP_BOOTSTRAP_SUPERADMIN_EMAIL` en el `.env` del NAS).
+- Flujo completo de impersonación: impersonate → `/api/auth/me` con rol
+  efectivo `company_admin` → paridad in-company (`/api/clients` 200) →
+  `/api/superadmin/*` 403 by design → exit 204 → el token original del
+  superadmin sigue vigente. Auditoría `superadmin.impersonation_started/ended`
+  presente.
+- Perfil de empresa GET/PUT; logo: MIME inválido rechazado 415, PNG válido
+  aceptado y borrado (limpieza); montaje del volumen `uploads` y env
+  `FP_UPLOAD_DIR` confirmados vía `docker inspect`.
+
+### Rollback
+
+Cada despliegue taggea las imágenes anteriores como
+`finanza-pro-{backend,portal}:rollback-<TS>`. Para revertir:
+
+```bash
+sudo docker compose -p ix-finanza-pro -f <compose rendered> up -d \
+  # tras fijar image: finanza-pro-backend:rollback-<TS> / portal igual
+```
+
+El fuente anterior queda en `/mnt/App_Pool/finanza-pro.bak-<TS>` y el `.env`
+de producción nunca se pisa (el script lo preserva y restaura).
