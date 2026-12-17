@@ -16,9 +16,9 @@ y el service worker PWA vive en el scope raíz de la API.
 
 - `_resolve_static_dir()` (`backend/app/main.py`) autodetecta `<repo>/frontend/dist`;
   se puede fijar explícitamente con `FP_STATIC_DIR`.
-- El fallback SPA solo aplica a GET sin extensión de archivo: las rutas
-  `/api/*` desconocidas mantienen el 404 JSON y los archivos inexistentes
-  (`.js`, `.png`, …) devuelven 404, nunca HTML.
+- El fallback SPA solo aplica a GET/HEAD sin extensión de archivo: las rutas
+  `/api/*` desconocidas (con cualquier método) mantienen el 404 JSON y los
+  archivos inexistentes (`.js`, `.png`, …) devuelven 404, nunca HTML.
 - Las rutas PWA se registran antes que el catch-all, por lo que ganan.
 - CORS queda **vacío por defecto** (`FP_CORS_ORIGINS=""`): solo configurar si
   el frontend se sirve desde otro origen. Nunca usar el comodín `*` con

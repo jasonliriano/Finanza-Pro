@@ -153,12 +153,17 @@ def _mount_frontend(app: FastAPI) -> None:
 
     index_html = static_dir / "index.html"
 
-    @app.get("/{full_path:path}", include_in_schema=False)
-    def spa_fallback(full_path: str) -> FileResponse:
+    @app.api_route("/{full_path:path}",
+                   methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE",
+                            "OPTIONS"],
+                   include_in_schema=False)
+    def spa_fallback(full_path: str, request: Request) -> Response:
         last = full_path.rsplit("/", 1)[-1]
-        if full_path.startswith("api/") or "." in last:
-            # Las rutas de API desconocidas mantienen el 404 JSON estándar;
-            # las peticiones a archivos inexistentes (.js/.png/...) también.
+        if (full_path.startswith("api/") or "." in last
+                or request.method not in ("GET", "HEAD")):
+            # Las rutas de API desconocidas mantienen el 404 JSON estándar
+            # (para CUALQUIER método, como antes del fallback SPA); las
+            # peticiones a archivos inexistentes (.js/.png/...) también.
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                                 detail="No encontrado")
         return FileResponse(str(index_html))
