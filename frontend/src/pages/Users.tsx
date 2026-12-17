@@ -10,13 +10,9 @@ import { useAction, useFetch } from '../hooks'
 import { useAuth as useAuthCtx } from '../auth/AuthContext'
 import {
   Badge, Button, EmptyState, ErrorBox, Field, Input, Modal, Select, Table, Td,
+  ROLE_VALUES, enumLabel,
 } from '../components/ui'
 import { IconPlus } from '../components/icons'
-
-const ROLES = [
-  'company_admin', 'manager', 'credit_officer', 'cashier',
-  'collector', 'accountant', 'auditor', 'client', 'investor',
-] as const
 
 export default function UsersPage() {
   const { user: me } = useAuthCtx()
@@ -70,7 +66,7 @@ export default function UsersPage() {
                 <Td>
                   <Select className="w-40" value={u.role} disabled={isSelf}
                     onChange={(e) => setRole(u, e.target.value)}>
-                    {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                    {ROLE_VALUES.map((r) => <option key={r} value={r}>{enumLabel(r)}</option>)}
                   </Select>
                 </Td>
                 <Td>
@@ -138,9 +134,9 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
         <Field label="Nombre completo">
           <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
         </Field>
-        <Field label="Rol" hint="company_admin puede delegar; el backend impide dejar la empresa sin admin activo.">
+        <Field label="Rol" hint="El administrador de empresa puede delegar; el sistema impide dejar la empresa sin un admin activo.">
           <Select value={role} onChange={(e) => setRole(e.target.value)}>
-            {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+            {ROLE_VALUES.map((r) => <option key={r} value={r}>{enumLabel(r)}</option>)}
           </Select>
         </Field>
         <div className="flex justify-end gap-2">

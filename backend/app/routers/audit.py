@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -36,6 +36,7 @@ def _naive_start(day: date) -> datetime:
 
 @router.get("/audit/logs", response_model=list[schemas.AuditLogOut])
 def list_audit_logs(
+    response: Response,
     db: Session = Depends(get_db),
     user: models.User = Depends(deps.require_permission(Permission.audit_read)),
     company_id: str | None = Query(default=None,
@@ -89,6 +90,7 @@ def list_audit_logs(
             models.AuditLog.created_at < _naive_start(date_to + timedelta(days=1)))
 
     stmt = stmt.order_by(models.AuditLog.created_at.desc()).offset(offset).limit(limit)
+    deps.set_total_count(response, db, stmt)
     rows = db.scalars(stmt).all()
     out = [schemas.AuditLogOut.model_validate(a) for a in rows]
 

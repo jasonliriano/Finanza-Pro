@@ -3,10 +3,11 @@ import {
 } from 'react'
 import type { ReactNode } from 'react'
 import {
-  ApiError, api, clearTokens, getAccessToken, onSessionLost, setTokens,
+  ApiError, api, clearTokens, getAccessToken, getRefreshToken, onSessionLost,
+  setTokens,
 } from '../api/client'
 import { purgeApiCache } from '../pwa'
-import type { TokenPair, UserOut } from '../api/types'
+import type { LoginResponse, TokenPair, UserOut } from '../api/types'
 import { permissionsForRole, type Permission } from './rbac'
 
 interface AuthState {
@@ -51,9 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshUser])
 
   const login = useCallback(async (email: string, password: string): Promise<'ok' | 'needs_2fa'> => {
-    const res = await api<{ access_token: string; refresh_token: string | null; requires_2fa: boolean }>(
-      '/api/auth/login', { method: 'POST', body: { email, password } },
-    )
+    const res = await api<LoginResponse>('/api/auth/login', { method: 'POST', body: { email, password } })
     if (res.requires_2fa) return 'needs_2fa'
     setTokens(res.access_token, res.refresh_token)
     await refreshUser()
@@ -61,9 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshUser])
 
   const login2fa = useCallback(async (email: string, password: string, code: string) => {
-    const res = await api<{ access_token: string; refresh_token: string | null }>(
-      '/api/auth/2fa/login', { method: 'POST', body: { email, password, totp_code: code } },
-    )
+    const res = await api<LoginResponse>('/api/auth/2fa/login', { method: 'POST', body: { email, password, totp_code: code } })
     setTokens(res.access_token, res.refresh_token)
     await refreshUser()
   }, [refreshUser])
@@ -79,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      const rt = localStorage.getItem('fp_refresh')
+      const rt = getRefreshToken()
       if (rt) await api('/api/auth/logout', { method: 'POST', body: { refresh_token: rt } })
     } catch {
       /* logout remoto best-effort */

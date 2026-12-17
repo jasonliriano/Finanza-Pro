@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -74,6 +74,7 @@ def _delinquent_rows(db: Session, user: models.User) -> list[dict]:
 
 @router.get("/collections/delinquent", response_model=list[schemas.DelinquentLoanOut])
 def list_delinquent(
+    response: Response,
     request: Request,
     db: Session = Depends(get_db),
     user: models.User = Depends(deps.require_permission(Permission.loan_read)),
@@ -83,6 +84,7 @@ def list_delinquent(
     """Préstamos en mora de la empresa, ordenados por días de mora."""
     rows = _delinquent_rows(db, user)
     # El orden (más días de mora primero) se hace en Python; paginar tras ordenar.
+    response.headers["X-Total-Count"] = str(len(rows))
     rows = rows[offset:offset + limit]
     return [schemas.DelinquentLoanOut(**r) for r in rows]
 
@@ -211,6 +213,7 @@ def create_case(body: schemas.CollectionCaseCreate, request: Request,
 
 @router.get("/collections/cases", response_model=list[schemas.CollectionCaseOut])
 def list_cases(
+    response: Response,
     request: Request,
     db: Session = Depends(get_db),
     user: models.User = Depends(deps.require_permission(
@@ -227,6 +230,7 @@ def list_cases(
     if assigned_to:
         stmt = stmt.where(models.CollectionCase.assigned_to == assigned_to)
     stmt = stmt.order_by(models.CollectionCase.created_at.desc()).offset(offset).limit(limit)
+    deps.set_total_count(response, db, stmt)
     return [schemas.CollectionCaseOut.model_validate(c) for c in db.scalars(stmt)]
 
 

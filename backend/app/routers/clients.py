@@ -1,7 +1,7 @@
 """CRUD de clientes: identidad fiscal RD (cédula/RNC), búsqueda y soft-delete."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -67,7 +67,8 @@ def create_client(body: schemas.ClientCreate, request: Request,
 
 
 @router.get("/clients", response_model=list[schemas.ClientOut])
-def list_clients(q: str | None = Query(default=None, max_length=100),
+def list_clients(response: Response,
+                 q: str | None = Query(default=None, max_length=100),
                  include_inactive: bool = Query(default=False),
                  limit: int = Query(default=50, ge=1, le=200),
                  offset: int = Query(default=0, ge=0),
@@ -88,6 +89,7 @@ def list_clients(q: str | None = Query(default=None, max_length=100),
         ))
     stmt = stmt.order_by(models.Client.created_at.desc())
     stmt = stmt.limit(limit).offset(offset)
+    deps.set_total_count(response, db, stmt)
     return [schemas.ClientOut.model_validate(c) for c in db.scalars(stmt)]
 
 

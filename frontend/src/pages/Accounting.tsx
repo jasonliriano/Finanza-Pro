@@ -37,7 +37,7 @@ export default function AccountingPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold text-navy">Contabilidad</h1>
+        <h1 className="text-lg font-semibold text-navy dark:text-slate-100">Contabilidad</h1>
         <div className="flex flex-wrap gap-2">
           <TabButton active={tab === 'entries'} onClick={() => setTab('entries')}>Asientos</TabButton>
           <TabButton active={tab === 'accounts'} onClick={() => setTab('accounts')}>Cuentas</TabButton>
@@ -72,10 +72,10 @@ export default function AccountingPage() {
           {entries.data && entries.data.length > 0 && (
             <div className="space-y-3">
               {entries.data.map((e) => (
-                <div key={e.id} className="rounded-xl border border-slate-200 bg-white">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
+                <div key={e.id} className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-700">
                     <div className="text-sm">
-                      <span className="font-medium text-navy">{e.description}</span>
+                      <span className="font-medium text-navy dark:text-slate-100">{e.description}</span>
                       <span className="ml-2 text-slate2">
                         {e.entry_date.slice(0, 10)} · fuente: {e.source}
                       </span>
@@ -164,8 +164,8 @@ function TabButton({ active, onClick, children }: {
   return (
     <button onClick={onClick}
       className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-        active ? 'bg-navy text-white' : 'bg-white text-slate2 hover:bg-paper'
-      } border border-slate-200`}>
+        active ? 'bg-navy text-white' : 'bg-white text-slate2 hover:bg-paper dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+      } border border-slate-200 dark:border-slate-600`}>
       {children}
     </button>
   )

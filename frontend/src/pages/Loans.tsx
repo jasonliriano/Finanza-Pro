@@ -8,7 +8,7 @@ import { api } from '../api/client'
 import type { ClientOut, LoanOut } from '../api/types'
 import { useFetch } from '../hooks'
 import { useAuth as useAuthCtx } from '../auth/AuthContext'
-import { fmtDate, isValidMoneyInput, shortId } from '../format'
+import { fmtDate, isValidMoneyInput, shortId, today } from '../format'
 import {
   Badge, Button, EmptyState, ErrorBox, Field, Input, Modal, Select, Table, Td,
 } from '../components/ui'
@@ -29,10 +29,6 @@ interface TermsForm {
   grace_days: string
   late_fee_daily_rate_pct: string
   round_strategy: string
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10)
 }
 
 const defaultTerms: TermsForm = {
@@ -158,7 +154,11 @@ export default function LoansPage() {
         <div>
           <h1 className="text-xl font-bold text-navy">Préstamos</h1>
           <p className="text-sm text-slate2">
-            {loans.data ? `${loans.data.length} préstamo(s)` : 'Cargando…'}
+            {loans.data
+              ? (loans.total !== null
+                ? `${loans.data.length} de ${loans.total} préstamo(s)`
+                : `${loans.data.length} préstamo(s)`)
+              : 'Cargando…'}
           </p>
         </div>
         {can('loan_write') && (

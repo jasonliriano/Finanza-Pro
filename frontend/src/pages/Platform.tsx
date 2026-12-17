@@ -10,6 +10,7 @@ import { useAction, useFetch } from '../hooks'
 import { shortId } from '../format'
 import {
   Badge, Button, EmptyState, ErrorBox, Field, Input, Modal, Select, Table, Td,
+  enumLabel,
 } from '../components/ui'
 import { IconPlus } from '../components/icons'
 
@@ -84,7 +85,7 @@ export default function PlatformPage() {
                 <Td>
                   <Select className="w-36" value={c.status}
                     onChange={(e) => setStatus(c, e.target.value)}>
-                    {COMPANY_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    {COMPANY_STATUSES.map((s) => <option key={s} value={s}>{enumLabel(s)}</option>)}
                   </Select>
                 </Td>
               </tr>
@@ -116,7 +117,7 @@ export default function PlatformPage() {
                 <Td>{u.email}</Td>
                 <Td>{u.full_name}</Td>
                 <Td>{u.company_name ?? <span className="text-slate2">global</span>}</Td>
-                <Td>{u.role}</Td>
+                <Td>{enumLabel(u.role)}</Td>
                 <Td>{u.is_active ? 'Sí' : 'No'}</Td>
                 <Td>{u.totp_enabled ? 'Sí' : 'No'}</Td>
               </tr>

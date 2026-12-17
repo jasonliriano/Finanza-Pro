@@ -11,15 +11,15 @@ import { fmtInt, fmtMoney } from '../format'
 import type {
   CollectionsSummaryOut, PortfolioReportOut, UnreadCountOut,
 } from '../api/types'
-import { Card, ErrorBox, Spinner } from '../components/ui'
+import { Card, ErrorBox, Spinner, enumLabel } from '../components/ui'
 import { IconAlert, IconBanknote, IconBell, IconInbox } from '../components/icons'
 
 function Stat({ label, value, to, tone = 'default' }: {
   label: string; value: string; to?: string; tone?: 'default' | 'danger' | 'success'
 }) {
-  const valueCls = tone === 'danger' ? 'text-danger' : tone === 'success' ? 'text-mint' : 'text-navy'
+  const valueCls = tone === 'danger' ? 'text-danger' : tone === 'success' ? 'text-mint' : 'text-navy dark:text-slate-100'
   const body = (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow">
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow dark:border-slate-700 dark:bg-slate-800">
       <div className="text-xs font-medium uppercase tracking-wide text-slate2">{label}</div>
       <div className={`mt-1 font-mono text-lg font-semibold ${valueCls}`}>{value}</div>
     </div>
@@ -30,7 +30,7 @@ function Stat({ label, value, to, tone = 'default' }: {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
-      <h2 className="mb-2 text-sm font-semibold text-navy">{title}</h2>
+      <h2 className="mb-2 text-sm font-semibold text-navy dark:text-slate-100">{title}</h2>
       {children}
     </div>
   )
@@ -45,7 +45,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-navy">Panel</h1>
+        <h1 className="text-xl font-bold text-navy dark:text-slate-100">Panel</h1>
         <p className="text-sm text-slate2">Bienvenida, {user?.full_name}.</p>
       </div>
 
@@ -107,7 +107,7 @@ export default function DashboardPage() {
       )}
 
       {collections.data && collections.data.delinquent_loans > 0 && (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           <IconAlert className="h-4 w-4 shrink-0" />
           Hay {fmtInt(collections.data.delinquent_loans)} préstamo(s) en mora.
           <Link to="/collections" className="ml-1 inline-flex items-center gap-1 font-medium underline">
@@ -117,26 +117,26 @@ export default function DashboardPage() {
       )}
 
       {!can('report_read') && !can('collection_manage') && (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate2 shadow-sm">
+        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate2 shadow-sm dark:border-slate-700 dark:bg-slate-800">
           <div className="flex items-center gap-2">
             <IconInbox className="h-4 w-4" />
-            Su rol ({user?.role}) no tiene acceso a cartera ni cobranzas.
+            Su rol ({user ? enumLabel(user.role) : 'desconocido'}) no tiene acceso a cartera ni cobranzas.
           </div>
         </div>
       )}
 
       <div className="flex flex-wrap gap-2 text-sm">
         {can('client_write') && (
-          <Link to="/clients" className="rounded-lg border border-slate-200 bg-white px-3 py-2 hover:bg-paper">
+          <Link to="/clients" className="rounded-lg border border-slate-200 bg-white px-3 py-2 hover:bg-paper dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
             Ir a clientes
           </Link>
         )}
         {can('loan_read') && (
-          <Link to="/loans" className="rounded-lg border border-slate-200 bg-white px-3 py-2 hover:bg-paper">
+          <Link to="/loans" className="rounded-lg border border-slate-200 bg-white px-3 py-2 hover:bg-paper dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
             Ir a préstamos
           </Link>
         )}
-        <Link to="/notifications" className="rounded-lg border border-slate-200 bg-white px-3 py-2 hover:bg-paper">
+        <Link to="/notifications" className="rounded-lg border border-slate-200 bg-white px-3 py-2 hover:bg-paper dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
           <span className="inline-flex items-center gap-1"><IconBell className="h-4 w-4" /> Notificaciones</span>
         </Link>
       </div>

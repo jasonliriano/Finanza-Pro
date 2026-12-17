@@ -16,7 +16,7 @@ lectura de un buzón personal es estado de UX, no evento auditable.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,7 @@ router = APIRouter(prefix="/api", tags=["notifications"])
 
 @router.get("/notifications", response_model=list[schemas.NotificationOut])
 def list_notifications(
+    response: Response,
     unread: bool | None = Query(default=None,
                                  description="true solo no leídas"),
     db: Session = Depends(get_db),
@@ -45,6 +46,7 @@ def list_notifications(
         stmt = stmt.where(models.Notification.read_at.is_not(None))
     stmt = stmt.order_by(models.Notification.created_at.desc(),
                          models.Notification.id).offset(offset).limit(limit)
+    deps.set_total_count(response, db, stmt)
     return list(db.scalars(stmt).all())
 
 

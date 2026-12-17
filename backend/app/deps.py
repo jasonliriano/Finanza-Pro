@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import ipaddress
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import models
@@ -110,3 +111,15 @@ def audit(db: Session, user: models.User | None, action: str,
         detail=detail, ip_address=ip_address,
     )
     db.add(entry)
+
+
+def set_total_count(response: Response, db: Session, stmt) -> None:
+    """Fase 23 (P3): header ``X-Total-Count`` para los conteos "N de M".
+
+    ``stmt`` es la consulta filtrada YA paginada (con limit/offset); el helper
+    neutraliza orden/paginación antes de contar, así cada router puede llamarlo
+    justo antes de retornar sin reordenar su flujo.
+    """
+    count_stmt = stmt.order_by(None).limit(None).offset(None)
+    total = db.scalar(select(func.count()).select_from(count_stmt.subquery()))
+    response.headers["X-Total-Count"] = str(total or 0)

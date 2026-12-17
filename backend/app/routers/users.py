@@ -1,13 +1,13 @@
 """Gestión de usuarios por empresa (company_admin) y panel superadmin."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.db import get_db
-from app.deps import audit, get_current_user, require_permission
+from app.deps import audit, get_current_user, require_permission, set_total_count
 from app.rbac import Permission
 from app.security import hash_password
 from app.services import ledger
@@ -16,13 +16,15 @@ router = APIRouter(prefix="/api", tags=["users"])
 
 
 @router.get("/users", response_model=list[schemas.UserOut])
-def list_users(db: Session = Depends(get_db),
+def list_users(response: Response,
+               db: Session = Depends(get_db),
                limit: int = Query(default=50, ge=1, le=200),
                offset: int = Query(default=0, ge=0),
                user: models.User = Depends(require_permission(Permission.user_manage))):
     cid = user.company_id
     stmt = select(models.User).where(models.User.company_id == cid)
     stmt = stmt.limit(limit).offset(offset)
+    set_total_count(response, db, stmt)
     return [schemas.UserOut.model_validate(u) for u in db.scalars(stmt)]
 
 

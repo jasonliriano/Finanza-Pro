@@ -4,12 +4,16 @@
  */
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import type { Permission } from '../auth/rbac'
+import { useTheme } from '../hooks'
+import { enumLabel } from './ui'
+import { OnboardingTour, TOUR_KEY } from './OnboardingTour'
 import {
-  IconBarChart, IconBell, IconBanknote, IconBook, IconGlobe, IconHome, IconInbox,
-  IconLogout, IconPhone, IconSearch, IconShield, IconTrendingUp, IconUsers,
+  IconBarChart, IconBell, IconBanknote, IconBook, IconGlobe, IconHelp, IconHome,
+  IconInbox, IconLogout, IconMoon, IconPhone, IconSearch, IconShield, IconSun,
+  IconTrendingUp, IconUsers,
 } from './icons'
 
 interface NavItem {
@@ -18,15 +22,23 @@ interface NavItem {
   icon: ReactNode
   perm?: Permission
   superadminOnly?: boolean
+  /** Marca para el tour de onboarding (atributo data-tour). */
+  tour?: string
 }
 
 export function Layout({ children }: { children: ReactNode }) {
   const { user, can, isSuperadmin, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const { theme, toggle } = useTheme()
   const [menuOpen, setMenuOpen] = useState(false)
+  // El tour se ofrece en el primer acceso (persistido en localStorage).
+  const [tourOpen, setTourOpen] = useState(() => {
+    try { return !localStorage.getItem(TOUR_KEY) } catch { return false }
+  })
 
-  // Cierra el menú móvil al cambiar de ruta.
-  useEffect(() => { setMenuOpen(false) }, [user])
+  // Cierra el menú móvil al navegar (cambio de ruta), no solo al cambiar de usuario.
+  useEffect(() => { setMenuOpen(false) }, [location])
 
   const items: NavItem[] = [
     { to: '/', label: 'Panel', icon: <IconHome /> },
@@ -37,7 +49,7 @@ export function Layout({ children }: { children: ReactNode }) {
     { to: '/accounting', label: 'Contabilidad', icon: <IconBook />, perm: 'accounting_read' },
     { to: '/investments', label: 'Inversionistas', icon: <IconTrendingUp />, perm: 'investor_read' },
     { to: '/reports', label: 'Reportes', icon: <IconBarChart />, perm: 'report_read' },
-    { to: '/notifications', label: 'Notificaciones', icon: <IconBell /> },
+    { to: '/notifications', label: 'Notificaciones', icon: <IconBell />, tour: 'notifications' },
     { to: '/audit', label: 'Auditoría', icon: <IconShield />, perm: 'audit_read' },
     { to: '/users', label: 'Usuarios', icon: <IconUsers />, perm: 'user_manage' },
     { to: '/platform', label: 'Plataforma', icon: <IconGlobe />, superadminOnly: true },
@@ -61,9 +73,15 @@ export function Layout({ children }: { children: ReactNode }) {
     }`
 
   const nav = (
-    <nav className="flex flex-col gap-1">
+    <nav className="flex flex-col gap-1" data-tour="nav">
       {visible.map((it) => (
-        <NavLink key={it.to} to={it.to} end={it.to === '/'} className={navClass}>
+        <NavLink
+          key={it.to}
+          to={it.to}
+          end={it.to === '/'}
+          className={navClass}
+          data-tour={it.tour}
+        >
           {it.icon}
           <span>{it.label}</span>
         </NavLink>
@@ -72,7 +90,7 @@ export function Layout({ children }: { children: ReactNode }) {
   )
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-screen bg-paper dark:bg-ink">
       {/* Barra lateral escritorio */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-navy lg:flex">
         <div className="flex items-center gap-2 px-4 py-5">
@@ -87,28 +105,57 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="flex-1 overflow-y-auto px-3">{nav}</div>
         <div className="border-t border-white/10 px-4 py-3">
           <div className="truncate text-sm font-medium text-white">{user?.full_name}</div>
-          <div className="truncate text-xs text-slate-400">{user?.email} · {user?.role}</div>
-          <button
-            onClick={doLogout}
-            className="mt-2 flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-slate-300 hover:bg-white/5 hover:text-white"
-          >
-            <IconLogout className="h-4 w-4" /> Cerrar sesión
-          </button>
+          <div className="truncate text-xs text-slate-400">{user?.email} · {user ? enumLabel(user.role) : ''}</div>
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              onClick={toggle}
+              data-tour="theme"
+              className="flex flex-1 items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-slate-300 hover:bg-white/5 hover:text-white"
+              aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            >
+              {theme === 'dark' ? <IconSun className="h-4 w-4" /> : <IconMoon className="h-4 w-4" />}
+              {theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
+            </button>
+            <button
+              onClick={() => setTourOpen(true)}
+              className="rounded-lg p-2 text-slate-300 hover:bg-white/5 hover:text-white"
+              aria-label="Ver tour de ayuda"
+              title="Ver tour de ayuda"
+            >
+              <IconHelp className="h-4 w-4" />
+            </button>
+            <button
+              onClick={doLogout}
+              className="flex flex-1 items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-slate-300 hover:bg-white/5 hover:text-white"
+            >
+              <IconLogout className="h-4 w-4" /> Salir
+            </button>
+          </div>
         </div>
       </aside>
 
       {/* Cabecera móvil */}
       <header className="sticky top-0 z-20 flex items-center justify-between bg-navy px-4 py-3 lg:hidden">
         <div className="text-sm font-bold text-white">Finanza Pro</div>
-        <button
-          onClick={() => setMenuOpen((v) => !v)}
-          className="rounded-lg p-2 text-slate-300 hover:bg-white/5 hover:text-white"
-          aria-label="Menú"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-5 w-5">
-            <path d="M3 6h18M3 12h18M3 18h18" strokeLinecap="round" />
-          </svg>
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={toggle}
+            data-tour="theme"
+            className="rounded-lg p-2 text-slate-300 hover:bg-white/5 hover:text-white"
+            aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+          >
+            {theme === 'dark' ? <IconSun className="h-5 w-5" /> : <IconMoon className="h-5 w-5" />}
+          </button>
+          <button
+            onClick={() => setMenuOpen((v) => !v)}
+            className="rounded-lg p-2 text-slate-300 hover:bg-white/5 hover:text-white"
+            aria-label="Menú"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-5 w-5">
+              <path d="M3 6h18M3 12h18M3 18h18" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
       </header>
       {menuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden" onClick={() => setMenuOpen(false)}>
@@ -132,6 +179,15 @@ export function Layout({ children }: { children: ReactNode }) {
       <main className="px-4 py-6 lg:ml-60 lg:px-8">
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
+
+      {tourOpen && (
+        <OnboardingTour
+          onClose={() => {
+            try { localStorage.setItem(TOUR_KEY, '1') } catch { /* almacenamiento no disponible */ }
+            setTourOpen(false)
+          }}
+        />
+      )}
     </div>
   )
 }

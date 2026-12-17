@@ -162,13 +162,6 @@ export const IconAlert = make(
   </>,
 )
 
-export const IconExternal = make(
-  <>
-    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-    <path d="M15 3h6v6M10 14 21 3" />
-  </>,
-)
-
 export const IconCopy = make(
   <>
     <rect x="9" y="9" width="12" height="12" rx="2" />
@@ -176,16 +169,10 @@ export const IconCopy = make(
   </>,
 )
 
-export const IconRefresh = make(
+export const IconHelp = make(
   <>
-    <path d="M1 4v6h6" />
-    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-  </>,
-)
-
-export const IconEye = make(
-  <>
-    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-    <circle cx="12" cy="12" r="3" />
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.2 9a2.8 2.8 0 0 1 5.5.8c0 1.8-2.7 2.3-2.7 3.7" />
+    <path d="M12 17h.01" />
   </>,
 )

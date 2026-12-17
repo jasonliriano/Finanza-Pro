@@ -21,7 +21,9 @@ export class ApiError extends Error {
 }
 
 const ACCESS_KEY = 'fp_access'
-const REFRESH_KEY = 'fp_refresh'
+/** Exportado para que cualquier módulo que necesite la clave la use de forma
+ *  centralizada (nunca literales mágicos como 'fp_refresh'). */
+export const REFRESH_KEY = 'fp_refresh'
 
 export function getAccessToken(): string | null {
   return localStorage.getItem(ACCESS_KEY)
@@ -106,6 +108,8 @@ interface RequestOptions {
   body?: unknown
   query?: Record<string, string | number | boolean | undefined | null>
   signal?: AbortSignal
+  /** Fase 23 (P3): acceso a headers de respuesta (p. ej. X-Total-Count). */
+  onHeaders?: (headers: Headers) => void
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -150,6 +154,7 @@ export async function api<T = unknown>(path: string, opts: RequestOptions = {}):
       res = await rawFetch(path, opts)
     }
   }
+  opts.onHeaders?.(res.headers)
   if (res.status === 401) {
     // Si la petición llevaba access token y sigue 401, la sesión está muerta.
     if (getAccessToken()) emitSessionLost()

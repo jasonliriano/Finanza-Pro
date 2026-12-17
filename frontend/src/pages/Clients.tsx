@@ -12,7 +12,7 @@ import { useAuth as useAuthCtx } from '../auth/AuthContext'
 import { fmtDate, shortId } from '../format'
 import {
   Badge, Button, EmptyState, ErrorBox, Field, Input, Modal, OkBox, PageHeader,
-  Select, Table, Td,
+  Select, Table, Td, useConfirm,
 } from '../components/ui'
 import { IconPencil, IconPlus, IconSearch, IconTrash } from '../components/icons'
 
@@ -39,6 +39,7 @@ export default function ClientsPage() {
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState<ClientForm>(emptyForm)
   const action = useAction()
+  const confirm = useConfirm()
   const clients = useFetch<ClientOut[]>(
     `/api/clients?q=${encodeURIComponent(debouncedQ)}&include_inactive=${includeInactive}`,
   )
@@ -102,10 +103,17 @@ export default function ClientsPage() {
     }
   }
 
-  async function deactivate(c: ClientOut) {
-    if (!window.confirm(`¿Desactivar al cliente ${c.full_name}?`)) return
-    await api(`/api/clients/${c.id}`, { method: 'DELETE' })
-    clients.reload()
+  function deactivate(c: ClientOut) {
+    confirm.ask({
+      title: 'Desactivar cliente',
+      message: `¿Desactivar al cliente ${c.full_name}? Podrá reactivarse desde el listado con "Incluir inactivos".`,
+      confirmLabel: 'Desactivar',
+      danger: true,
+      onConfirm: async () => {
+        await api(`/api/clients/${c.id}`, { method: 'DELETE' })
+        clients.reload()
+      },
+    })
   }
 
   const showModal = creating || editing !== null
@@ -114,7 +122,11 @@ export default function ClientsPage() {
     <div>
       <PageHeader
         title="Clientes"
-        subtitle={clients.data ? `${clients.data.length} resultado(s)` : undefined}
+        subtitle={clients.data
+          ? (clients.total !== null
+            ? `${clients.data.length} de ${clients.total} cliente(s)`
+            : `${clients.data.length} resultado(s)`)
+          : undefined}
         actions={canWrite && (
           <Button onClick={openCreate}><IconPlus className="h-4 w-4" /> Nuevo cliente</Button>
         )}
@@ -243,6 +255,7 @@ export default function ClientsPage() {
           </form>
         </Modal>
       )}
+      {confirm.dialog}
     </div>
   )
 }

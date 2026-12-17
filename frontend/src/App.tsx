@@ -28,7 +28,7 @@ import SettingsPage from './pages/Settings'
 
 function FullScreenSpinner() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-paper">
+    <div className="flex min-h-screen items-center justify-center bg-paper dark:bg-ink">
       <Spinner className="h-8 w-8 text-brand" />
     </div>
   )

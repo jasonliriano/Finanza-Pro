@@ -28,8 +28,9 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 20. CI continuo | ✅ Completada (GitHub Actions: pytest en matriz Python 3.12/3.13/3.14, build del frontend con Node 22 + artefacto dist, construcción de imagen Docker + smoke test HTTP del contenedor; fix de permisos no-root en Dockerfile) |
 | 21. Cierre / v1.0.0 | ✅ Completada (LICENSE MIT, CHANGELOG.md, tag anotado v1.0.0, GitHub Release; suite 213/213 + CI verde en los 5 jobs) |
 | 22. Producción NAS + bugfix | ✅ Completada (despliegue vivo en TrueNAS SCALE vía docker compose; fix de 500 del superadmin global: 6 endpoints con guard `ensure_company` → 400 controlado; suite 222/222) |
+| 23. Auditoría integral (P0–P4) | ✅ Completada (seguridad bloqueante, PWA real con SW v2, bugs funcionales, UX/intuición: dark mode, modales accesibles, tour de onboarding, guía de usuario en español, limpieza + ESLint react-hooks; suite 252/252) |
 
-**Proyecto cerrado en v1.0.0.** 21 fases, 213 pruebas, CI continuo verde.
+**Proyecto cerrado en v1.0.0; auditoría Fase 23 completada.** Suite 252 pruebas, CI continuo verde.
 
 ## Decisiones de diseño
 
@@ -217,6 +218,17 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - **Compose de la app**: secretos inline en el YAML (el framework de apps no usa `.env`); imagen del backend `finanza-pro-backend:latest` construida localmente en el NAS (no hay push a registro — a diferencia de inventario-facil que usa ghcr.io). El stack crudo anterior (`finanza-pro_pgdata`, 11 MB de datos de smoke test) queda huérfano; el volumen nuevo es `ix-finanza-pro_pgdata`.
 - **Script**: `/tmp/opencode/nas_register_app.py` (payload JSON con secretos → SFTP /tmp → `app.create` → verificación). Para futuras actualizaciones: sincronizar fuente a `/mnt/App_Pool/finanza-pro`, rebuild de la imagen en el NAS y restart de la app desde la UI o `midclt call app.restart`.
 
+### Auditoría integral (Fase 23)
+Auditoría completa por prioridad (P0 seguridad → P1 PWA → P2 bugs → P3 UX → P4 limpieza). Alcance y criterios en `/home/lsd/.opencode/plan/finanza-pro-fase23.md`.
+
+- **P0 Seguridad (commit `8a28eeb`)**: fail-fast de secretos de ejemplo en `production` (`config.py`; tests usan `FP_ENVIRONMENT=test`); rate limiter con evicción LRU/TTL y saneo de `X-Forwarded-For`; CSP + Permissions-Policy; carrera de aprobación resuelta con `with_for_update` + `IntegrityError`→409; lockout TOTP en memoria por usuario+IP (sin cambio de esquema); `as_of` inválido → 422; motor tolera `payment_date=None`.
+- **P1 PWA real (commit `c0dee40`)**: SW v2 servido desde el backend (`/sw.js`, fuente única de verdad), precache del shell SPA, navegación network-first con respaldo offline, purga de caché de API al cerrar sesión/cambiar de cuenta (mensaje `fp:clear-api-cache`), registro solo en builds de producción, metadatos PWA en `index.html`. 7 tests en `test_pwa_phase23.py`.
+- **P2 Bugs funcionales (commit `47becc1`)**: filtro `q` de Auditoría conectado; paginación con header `X-Total-Count` en 9 endpoints (`deps.set_total_count` neutraliza order/limit/offset del subquery) + 9 tests `test_total_count_*`; `ensure_chart` + backfill idempotente del plan de cuentas; contabilidad: GET de solo lectura (sin escrituras) y N+1 de asientos resuelto; `_validate_assignee` (422 si el cobrador asignado no es usuario activo de la empresa); soft-delete de garantías (`"deleted"` en `Collateral.status`). Frontend: `isValidMoneyInput` (mismo `_DECIMAL_RE` que el backend), búsqueda con debounce 250 ms/mínimo 2 caracteres, `useFetch` limpia `data` al cambiar de ruta y en error.
+- **P3 UX/intuición**: dark mode real en todas las páginas (`useTheme`, estrategia `class`, clave `fp_theme`, toggle en Layout); enums crudos traducidos al español (`ENUM_LABELS`/`enumLabel` en ui.tsx, roles vía `ROLE_VALUES`); `Modal` accesible (role/aria-modal/Escape/focus trap/scroll lock) + `useConfirm`/`ConfirmModal` reemplazan todos los `window.confirm`; notificaciones con rutas navegables por entidad (`ENTITY_ROUTES`) y etiquetas de tipo (`KIND_LABELS`); conteos "N de M" en listados paginados; menú móvil cierra al navegar; tour de onboarding in-app (`OnboardingTour.tsx`, spotlight de 5 pasos, clave `fp_tour_done`, botón de ayuda para relanzar); guía de usuario completa en español (`docs/GUIA_USUARIO.md`, matriz de roles derivada de `ROLE_PERMISSIONS`).
+- **P4 Limpieza**: `today()` duplicado → `format.ts`; iconos sin usar eliminados (IconExternal, IconRefresh, IconEye); `AuthContext` unificado a tipos `LoginResponse`/`TokenPair` (adiós literales mágicos `'fp_refresh'`, ahora `getRefreshToken()`/`REFRESH_KEY` exportado); selects nativos de Cobranzas → componente `Select`; ESLint 9 + `eslint-plugin-react-hooks` (`npm run lint`, 0 problemas; el tipado estricto ya lo cubre tsconfig).
+- **Decisión vigente**: el email de usuario permanece único GLOBAL entre empresas (decisión del usuario; documentado en la guía).
+- **Tests**: 252 passed (222 de la Fase 22 + 8 P0 + 7 P1 + 15 P2 en `test_phase23.py`). Build frontend verde con tsconfig strict.
+
 ## Correcciones realizadas
 1. `LineStatus` convertido a `Enum` puro en `types.py` (estados por identidad).
 2. `mora.py:45` gate de flat_fee corregido.
@@ -238,4 +250,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1; frontend en `frontend/` (`npm install` ya ejecutado). Dev: `cd frontend && npm run dev` (Vite en :5173 con proxy a :8000). Build: `npm run build`.
 - Ejecutar tests backend: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 222 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13, E2E integrales Fase 18: 9, despliegue Fase 19: 6, regresión superadmin Fase 22: 9). Frontend Fase 3: `tsc --noEmit` limpio + build de producción OK.
+- **Estado actual: 252 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13, E2E integrales Fase 18: 9, despliegue Fase 19: 6, regresión superadmin Fase 22: 9, auditoría Fase 23: 30 en `test_phase23.py`+`test_pwa_phase23.py`). Frontend: build de producción limpio (`tsc -b` strict + Vite) y `npm run lint` (ESLint react-hooks) sin problemas.

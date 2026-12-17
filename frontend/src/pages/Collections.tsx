@@ -11,7 +11,7 @@ import type {
 import { useAction, useFetch } from '../hooks'
 import { fmtInt, fmtMoney, shortId } from '../format'
 import {
-  Badge, Button, Card, EmptyState, ErrorBox, Input, Modal, Spinner, Table, Td,
+  Badge, Button, Card, EmptyState, ErrorBox, Input, Modal, Select, Spinner, Table, Td,
 } from '../components/ui'
 import { IconSearch } from '../components/icons'
 
@@ -74,13 +74,12 @@ export default function Collections() {
       </Card>
 
       <Card title="Casos de cobranza" actions={(
-        <select value={status} onChange={(e) => setStatus(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand focus:outline-none">
+        <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-44">
           <option value="">Todos</option>
           <option value="open">Abiertos</option>
           <option value="resolved">Resueltos</option>
           <option value="closed">Cerrados</option>
-        </select>
+        </Select>
       )}>
         {cases.loading ? <Spinner /> : cases.error ? <ErrorBox message={cases.error} />
           : caseRows.length === 0 ? <EmptyState>Sin casos.</EmptyState> : (
@@ -95,9 +94,9 @@ export default function Collections() {
 
 function SummaryCard({ label, value, tone }: { label: string; value: string; tone?: 'danger' }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
       <div className="text-xs font-medium uppercase tracking-wide text-slate2">{label}</div>
-      <div className={`mt-1 text-xl font-semibold ${tone === 'danger' ? 'text-danger' : 'text-navy'}`}>{value}</div>
+      <div className={`mt-1 text-xl font-semibold ${tone === 'danger' ? 'text-danger' : 'text-navy dark:text-slate-100'}`}>{value}</div>
     </div>
   )
 }
@@ -117,23 +116,22 @@ function CreateCaseButton({ loanId, onDone }: { loanId: string; onDone: () => vo
             {act.error && <ErrorBox message={act.error} />}
             <label className="block text-sm">
               <span className="mb-1 block font-medium text-ink">Prioridad</span>
-              <select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none">
+              <Select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
                 <option value="low">Baja</option>
                 <option value="normal">Normal</option>
                 <option value="high">Alta</option>
                 <option value="critical">Crítica</option>
-              </select>
+              </Select>
             </label>
             <label className="block text-sm">
               <span className="mb-1 block font-medium text-ink">Fecha promesa de pago</span>
               <input type="date" value={pto} onChange={(e) => setPto(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none" />
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
             </label>
             <label className="block text-sm">
               <span className="mb-1 block font-medium text-ink">Notas</span>
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none" />
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
             </label>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
@@ -163,22 +161,21 @@ function CaseRow({ c, onChanged }: { c: CollectionCaseOut; onChanged: () => void
       <Td><Link to={`/loans/${c.loan_id}`} className="font-mono text-[13px] text-brand hover:underline">{shortId(c.loan_id)}</Link></Td>
       <Td>{c.assigned_to ?? '—'}</Td>
       <Td>
-        <select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}
-          className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-brand focus:outline-none">
+        <Select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
           <option value="low">Baja</option>
           <option value="normal">Normal</option>
           <option value="high">Alta</option>
           <option value="critical">Crítica</option>
-        </select>
+        </Select>
       </Td>
       <Td><Badge value={c.status} /></Td>
       <Td>
         <input type="date" value={pto} onChange={(e) => setPto(e.target.value)}
-          className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-brand focus:outline-none" />
+          className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-brand focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
       </Td>
       <Td>
         <input value={notes} onChange={(e) => setNotes(e.target.value)}
-          className="w-full min-w-[10rem] rounded border border-slate-200 px-2 py-1 text-xs focus:border-brand focus:outline-none" />
+          className="w-full min-w-[10rem] rounded border border-slate-200 px-2 py-1 text-xs focus:border-brand focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
       </Td>
       <Td className="text-right whitespace-nowrap">
         {act.error && <span className="mr-2 text-xs text-danger">{act.error}</span>}

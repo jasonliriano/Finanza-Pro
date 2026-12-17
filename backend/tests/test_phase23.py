@@ -479,3 +479,92 @@ def test_case_assigned_to_must_be_active_company_user(client, company_a,
     r = client.patch(f"/api/collections/cases/{case_id2}", headers=ha,
                      json={"assigned_to": other_user_id})
     assert r.status_code == 422, r.text
+
+
+# --------------------------------------------------------------------------
+# P3 — cabecera X-Total-Count en endpoints paginados
+# --------------------------------------------------------------------------
+
+def test_total_count_clients(client, company_a):
+    """GET /api/clients devuelve X-Total-Count con el total real."""
+    ha = auth_header(company_a["access_token"])
+    for i in range(3):
+        _create_client(client, ha, doc=f"010-{i:07d}-1")
+    r = client.get("/api/clients", headers=ha, params={"limit": 2})
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Total-Count") == "3"
+
+
+def test_total_count_users(client, company_a, request):
+    ha = auth_header(company_a["access_token"])
+    for role in ("cashier", "collector"):
+        client.post("/api/users", headers=ha, json={
+            "email": _unique_email(role, request),
+            "password": "Secreta123!",
+            "full_name": f"U {role}", "role": role})
+    r = client.get("/api/users", headers=ha)
+    assert r.status_code == 200, r.text
+    # admin + 2 nuevos = 3.
+    assert r.headers.get("X-Total-Count") == "3"
+
+
+def test_total_count_investments(client, company_a):
+    ha = auth_header(company_a["access_token"])
+    for i in range(3):
+        client.post("/api/investments", headers=ha, json={
+            "investor_name": f"Fondo {i}", "amount": "10000",
+            "date": f"2026-02-{10 + i:02d}"})
+    r = client.get("/api/investments", headers=ha)
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Total-Count") == "3"
+
+
+def test_total_count_delinquent(client, company_a):
+    """El mora se ordena y pagina en Python; el total es el de todas las filas."""
+    ha = auth_header(company_a["access_token"])
+    for i in range(2):
+        cid = _create_client(client, ha, doc=f"011-{i:07d}-1")
+        r = client.post("/api/loans", headers=ha, json={
+            "client_id": cid, "product_name": f"Mora {i}",
+            "terms": _french_terms(start="2025-06-01")})
+        assert r.status_code == 201, r.text
+        client.post(f"/api/loans/{r.json()['id']}/approve", headers=ha)
+    r = client.get("/api/collections/delinquent", headers=ha)
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Total-Count") == "2"
+
+
+def test_total_count_cases(client, company_a, request):
+    ha = auth_header(company_a["access_token"])
+    r = client.get("/api/collections/cases", headers=ha)
+    assert r.status_code == 200, r.text
+    # Vacío → "0".
+    assert r.headers.get("X-Total-Count") == "0"
+
+
+def test_total_count_audit(client, company_a):
+    ha = auth_header(company_a["access_token"])
+    r = client.get("/api/audit/logs", headers=ha)
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Total-Count") is not None
+
+
+def test_total_count_loans(client, company_a):
+    ha = auth_header(company_a["access_token"])
+    r = client.get("/api/loans", headers=ha)
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Total-Count") == "0"
+
+
+def test_total_count_entries(client, company_a):
+    ha = auth_header(company_a["access_token"])
+    r = client.get("/api/accounting/entries", headers=ha)
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Total-Count") is not None
+
+
+def test_total_count_notifications(client, company_a):
+    ha = auth_header(company_a["access_token"])
+    r = client.get("/api/notifications", headers=ha)
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Total-Count") is not None

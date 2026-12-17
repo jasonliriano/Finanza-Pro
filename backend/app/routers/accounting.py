@@ -6,7 +6,7 @@ RBAC: lectura con ``accounting_read``; asientos manuales con
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -81,7 +81,8 @@ def create_account(body: schemas.AccountCreate, request: Request,
 
 
 @router.get("/entries", response_model=list[schemas.JournalEntryOut])
-def list_entries(request: Request, db: Session = Depends(get_db),
+def list_entries(response: Response, request: Request,
+                 db: Session = Depends(get_db),
                  user: models.User = Depends(deps.require_permission(
                      Permission.accounting_read)),
                  loan_id: str | None = Query(default=None),
@@ -98,6 +99,7 @@ def list_entries(request: Request, db: Session = Depends(get_db),
     stmt = stmt.order_by(models.JournalEntry.entry_date.desc(),
                          models.JournalEntry.created_at.desc())
     stmt = stmt.limit(limit).offset(offset)
+    deps.set_total_count(response, db, stmt)
     entries = db.scalars(stmt).all()
     # Precarga de cuentas en un dict (evita N+1 de db.get por línea).
     accounts = {a.id: a for a in db.scalars(

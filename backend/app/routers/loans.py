@@ -88,6 +88,7 @@ def create_loan(body: schemas.LoanCreate, request: Request,
 
 @router.get("/loans", response_model=list[schemas.LoanOut])
 def list_loans(
+    response: Response,
     request: Request,
     db: Session = Depends(get_db),
     user: models.User = Depends(deps.require_permission(Permission.loan_read)),
@@ -105,6 +106,7 @@ def list_loans(
     if q:
         stmt = stmt.where(models.Loan.product_name.ilike(f"%{q}%"))
     stmt = stmt.order_by(models.Loan.created_at.desc()).offset(offset).limit(limit)
+    deps.set_total_count(response, db, stmt)
     return [schemas.LoanOut.model_validate(l) for l in db.scalars(stmt)]
 
 

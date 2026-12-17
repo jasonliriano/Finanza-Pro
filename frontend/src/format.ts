@@ -100,3 +100,8 @@ export function shortId(id: string | null | undefined, len = 8): string {
 export function isValidMoneyInput(s: string): boolean {
   return /^\d+(\.\d{1,6})?$/.test(s)
 }
+
+/** Fecha de hoy local en formato YYYY-MM-DD (para inputs type="date"). */
+export function today(): string {
+  return new Date().toISOString().slice(0, 10)
+}

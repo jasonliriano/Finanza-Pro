@@ -11,14 +11,15 @@ import { useAuth as useAuthCtx } from '../auth/AuthContext'
 import { fmtDate, fmtMoney, isValidMoneyInput, shortId } from '../format'
 import {
   Badge, Button, EmptyState, ErrorBox, Field, Input, Modal, Select, Table, Td,
+  enumLabel, useConfirm,
 } from '../components/ui'
 import { IconPlus } from '../components/icons'
 
 export default function InvestmentsPage() {
   const { can } = useAuthCtx()
+  const confirm = useConfirm()
   const [statusFilter, setStatusFilter] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
-  const [withdrawTarget, setWithdrawTarget] = useState<InvestmentOut | null>(null)
 
   const list = useFetch<InvestmentOut[]>(
     statusFilter
@@ -28,11 +29,18 @@ export default function InvestmentsPage() {
   const summary = useFetch<InvestmentSummaryOut>('/api/investments/summary')
   const users = useFetch<UserOut[]>(can('user_manage') ? '/api/users' : null)
 
-  async function withdraw(inv: InvestmentOut) {
-    if (!window.confirm('¿Retirar esta inversión? La acción queda auditada.')) return
-    await api(`/api/investments/${inv.id}/withdraw`, { method: 'POST' })
-    list.reload()
-    summary.reload()
+  function withdraw(inv: InvestmentOut) {
+    confirm.ask({
+      title: 'Retirar inversión',
+      message: `¿Retirar el aporte de ${fmtMoney(inv.amount)}? La acción queda auditada.`,
+      confirmLabel: 'Retirar',
+      danger: true,
+      onConfirm: async () => {
+        await api(`/api/investments/${inv.id}/withdraw`, { method: 'POST' })
+        list.reload()
+        summary.reload()
+      },
+    })
   }
 
   return (
@@ -43,8 +51,8 @@ export default function InvestmentsPage() {
           <Select className="w-40" value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">(todos)</option>
-            <option value="active">active</option>
-            <option value="withdrawn">withdrawn</option>
+            <option value="active">{enumLabel('active')}</option>
+            <option value="withdrawn">{enumLabel('withdrawn')}</option>
           </Select>
           {can('investor_manage') && (
             <Button onClick={() => setCreateOpen(true)}>
@@ -64,8 +72,8 @@ export default function InvestmentsPage() {
       )}
 
       {summary.data && summary.data.rows.length > 0 && (
-        <div className="rounded-xl border border-slate-200 bg-white">
-          <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-navy">
+        <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+          <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-navy dark:border-slate-700 dark:text-slate-100">
             Por inversionista
           </h2>
           <Table headers={['Inversionista', 'Monto activo', 'Retorno estimado']}>
@@ -108,29 +116,16 @@ export default function InvestmentsPage() {
         <CreateModal users={users.data ?? []} onClose={() => setCreateOpen(false)}
           onDone={() => { setCreateOpen(false); list.reload(); summary.reload() }} />
       )}
-      {withdrawTarget && (
-        <Modal title="Retirar inversión" onClose={() => setWithdrawTarget(null)}>
-          <p className="text-sm text-ink">
-            Retiro de <span className="font-mono">{fmtMoney(withdrawTarget.amount)}</span> de
-            {' '}{withdrawTarget.investor_name || shortId(withdrawTarget.investor_user_id)}.
-          </p>
-          <div className="mt-3 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setWithdrawTarget(null)}>Cancelar</Button>
-            <Button variant="danger" onClick={() => {
-              withdraw(withdrawTarget).then(() => setWithdrawTarget(null))
-            }}>Confirmar retiro</Button>
-          </div>
-        </Modal>
-      )}
+      {confirm.dialog}
     </div>
   )
 }
 
 function SummaryCard({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
+    <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800">
       <p className="text-xs text-slate2">{label}</p>
-      <p className="mt-1 text-sm font-semibold text-navy">{value}</p>
+      <p className="mt-1 text-sm font-semibold text-navy dark:text-slate-100">{value}</p>
     </div>
   )
 }
@@ -181,7 +176,7 @@ function CreateModal({ users, onClose, onDone }: {
             <Select value={investorUserId} onChange={(e) => setInvestorUserId(e.target.value)}>
               <option value="">— seleccionar —</option>
               {users.map((u) => (
-                <option key={u.id} value={u.id}>{u.email} ({u.role})</option>
+                <option key={u.id} value={u.id}>{u.email} ({enumLabel(u.role)})</option>
               ))}
             </Select>
           </Field>

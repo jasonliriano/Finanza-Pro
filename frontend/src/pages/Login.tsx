@@ -84,17 +84,17 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-paper px-4">
+    <div className="flex min-h-screen items-center justify-center bg-paper px-4 dark:bg-ink">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
           <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-navy text-mint">
             <IconBanknote className="h-6 w-6" />
           </span>
-          <h1 className="text-xl font-bold text-navy">Finanza Pro</h1>
+          <h1 className="text-xl font-bold text-navy dark:text-slate-100">Finanza Pro</h1>
           <p className="text-sm text-slate2">Gestión de préstamos para financieras</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
           {mode === 'login' && (
             <form onSubmit={submitLogin} className="space-y-4">
               <ErrorBox message={error} />

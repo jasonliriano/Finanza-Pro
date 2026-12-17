@@ -30,12 +30,12 @@ export default function ReportsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold text-navy">Reportes</h1>
+        <h1 className="text-lg font-semibold text-navy dark:text-slate-100">Reportes</h1>
         <div className="flex flex-wrap gap-2">
           {TABS.map((t) => (
             <button key={t.id} onClick={() => setTab(t.id)}
-              className={`rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium ${
-                tab === t.id ? 'bg-navy text-white' : 'bg-white text-slate2 hover:bg-paper'
+              className={`rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium dark:border-slate-600 ${
+                tab === t.id ? 'bg-navy text-white' : 'bg-white text-slate2 hover:bg-paper dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
               }`}>
               {t.label}
             </button>
@@ -62,8 +62,8 @@ export default function ReportsPage() {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white">
-      <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-navy">
+    <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+      <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-navy dark:border-slate-700 dark:text-slate-100">
         {title}
       </h2>
       {children}
@@ -246,9 +246,9 @@ function Cash({ asOf }: { asOf: string }) {
 
 function Kpi({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
+    <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800">
       <p className="text-xs text-slate2">{label}</p>
-      <p className="mt-1 text-sm font-semibold text-navy">{value}</p>
+      <p className="mt-1 text-sm font-semibold text-navy dark:text-slate-100">{value}</p>
     </div>
   )
 }

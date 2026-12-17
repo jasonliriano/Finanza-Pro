@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -118,7 +118,8 @@ def create_investment(payload: schemas.InvestmentCreate, request: Request,
 @router.get("/investments", response_model=list[schemas.InvestmentOut],
             dependencies=[Depends(deps.require_permission(
                 Permission.investor_read))])
-def list_investments(status_filter: str | None = None,
+def list_investments(response: Response,
+                     status_filter: str | None = None,
                      limit: int = Query(default=50, ge=1, le=200),
                      offset: int = Query(default=0, ge=0),
                      db: Session = Depends(get_db),
@@ -129,10 +130,11 @@ def list_investments(status_filter: str | None = None,
         stmt = stmt.where(models.Investment.investor_user_id == user.id)
     if status_filter:
         stmt = stmt.where(models.Investment.status == status_filter)
-    rows = db.scalars(stmt.order_by(models.Investment.date,
-                                     models.Investment.created_at)
-                      .limit(limit).offset(offset)).all()
-    return list(rows)
+    stmt = stmt.order_by(models.Investment.date,
+                         models.Investment.created_at)
+    stmt = stmt.limit(limit).offset(offset)
+    deps.set_total_count(response, db, stmt)
+    return list(db.scalars(stmt).all())
 
 
 @router.get("/investments/summary", response_model=schemas.InvestmentSummaryOut,

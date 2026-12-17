@@ -5,6 +5,8 @@ interface FetchResult<T> {
   data: T | null
   error: string | null
   loading: boolean
+  /** Total del servidor cuando el endpoint envía X-Total-Count (P3: "N de M"). */
+  total: number | null
   reload: () => void
 }
 
@@ -20,6 +22,7 @@ export function useFetch<T>(path: string | null): FetchResult<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(!!path)
+  const [total, setTotal] = useState<number | null>(null)
   const [tick, setTick] = useState(0)
   const epoch = useRef(0)
   const prevPath = useRef<string | null>(null)
@@ -34,6 +37,7 @@ export function useFetch<T>(path: string | null): FetchResult<T> {
       prevPath.current = path
       setData(null)
       setError(null)
+      setTotal(null)
     }
     if (!path) {
       setLoading(false)
@@ -41,7 +45,13 @@ export function useFetch<T>(path: string | null): FetchResult<T> {
     }
     const ac = new AbortController()
     setLoading(true)
-    api<T>(path, { signal: ac.signal })
+    api<T>(path, {
+      signal: ac.signal,
+      onHeaders: (h) => {
+        const raw = h.get('X-Total-Count')
+        if (epoch.current === myEpoch && raw !== null) setTotal(Number(raw) || 0)
+      },
+    })
       .then((d) => {
         if (epoch.current !== myEpoch) return
         setData(d)
@@ -58,7 +68,7 @@ export function useFetch<T>(path: string | null): FetchResult<T> {
     return () => ac.abort()
   }, [path, tick])
 
-  return { data, error, loading, reload }
+  return { data, error, loading, total, reload }
 }
 
 /** Estado simple de acción asíncrona (botones de formulario). */
@@ -93,4 +103,33 @@ export function useAction(): {
   }, [])
 
   return { busy, error, ok, run, reset }
+}
+
+// --- Tema (dark mode) ---
+
+const THEME_KEY = 'fp_theme'
+
+function initialTheme(): 'light' | 'dark' {
+  const saved = localStorage.getItem(THEME_KEY)
+  if (saved === 'light' || saved === 'dark') return saved
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+/**
+ * Tema claro/oscuro: clase `dark` en <html> (tailwind darkMode:'class'),
+ * persistido en localStorage. El toggle vive en el Layout.
+ */
+export function useTheme(): { theme: 'light' | 'dark'; toggle: () => void } {
+  const [theme, setTheme] = useState<'light' | 'dark'>(initialTheme)
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    localStorage.setItem(THEME_KEY, theme)
+  }, [theme])
+
+  const toggle = useCallback(
+    () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),
+    [],
+  )
+  return { theme, toggle }
 }
