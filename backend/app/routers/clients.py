@@ -31,7 +31,7 @@ def create_client(body: schemas.ClientCreate, request: Request,
                   db: Session = Depends(get_db),
                   user: models.User = Depends(deps.require_permission(
                       Permission.client_write))):
-    cid = user.company_id
+    cid = deps.ensure_company(user)
     # Documento único por empresa (duplicado → 409).
     dup = db.scalar(
         select(models.Client).where(

@@ -75,6 +75,7 @@ def _net_interest_income(db: Session, company_id: str) -> Decimal:
 def create_investment(payload: schemas.InvestmentCreate, request: Request,
                       db: Session = Depends(get_db),
                       user: models.User = Depends(deps.get_current_user)):
+    cid = deps.ensure_company(user)
     amount = Decimal(payload.amount)
     if amount <= 0:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -98,7 +99,7 @@ def create_investment(payload: schemas.InvestmentCreate, request: Request,
             "Indique investor_user_id o investor_name")
 
     inv = models.Investment(
-        company_id=user.company_id,
+        company_id=cid,
         investor_user_id=payload.investor_user_id,
         investor_name=investor_name.strip() if investor_name else None,
         amount=amount,

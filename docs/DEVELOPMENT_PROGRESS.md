@@ -27,6 +27,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 19. Producción / despliegue | ✅ Completada (backend sirve el SPA compilado en mismo origen con fallback SPA; CORS configurable; docker-compose Postgres; `.env.example`; Dockerfile multi-stage; docs/DEPLOYMENT.md) |
 | 20. CI continuo | ✅ Completada (GitHub Actions: pytest en matriz Python 3.12/3.13/3.14, build del frontend con Node 22 + artefacto dist, construcción de imagen Docker + smoke test HTTP del contenedor; fix de permisos no-root en Dockerfile) |
 | 21. Cierre / v1.0.0 | ✅ Completada (LICENSE MIT, CHANGELOG.md, tag anotado v1.0.0, GitHub Release; suite 213/213 + CI verde en los 5 jobs) |
+| 22. Producción NAS + bugfix | ✅ Completada (despliegue vivo en TrueNAS SCALE vía docker compose; fix de 500 del superadmin global: 6 endpoints con guard `ensure_company` → 400 controlado; suite 222/222) |
 
 **Proyecto cerrado en v1.0.0.** 21 fases, 213 pruebas, CI continuo verde.
 
@@ -202,6 +203,13 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - **Badge de CI en el README**: el remote `origin` es https://github.com/jasonliriano/Finanza-Pro.git (público, rama por defecto `master`); el badge apunta al workflow `ci.yml`. Helper de credenciales git en modo `store` (~/.git-credentials) para pushes sin interacción.
 - **CI validado en producción**: primer run completo en GitHub Actions (commit 9aae4df) con los 5 jobs en verde: Backend 3.12/3.13/3.14, Frontend Node 22 e Imagen Docker + smoke test. El propio CI atrapó un bug real de empaquetado: `email-validator` (requerido por `EmailStr` de pydantic) no estaba declarado en `requirements.txt`; corregido en 9aae4df.
 
+### Producción NAS + bugfix superadmin (Fase 22)
+- **Despliegue vivo**: stack desplegado en TrueNAS SCALE 25.10.8 (Docker 28.3.1, Compose v2.38.1) en `truenas_admin@100.101.103.78`. Fuente en `/mnt/App_Pool/finanza-pro` (el pool `tank` tenía 0 GB libres; docker root vive en App_Pool con 85G). Contenedores `finanza-pro-backend-1` (puerto 8000) + `finanza-pro-db-1` (postgres:16-alpine) con healthchecks. Build de la imagen ON NAS (`docker compose up -d --build`, 42s sin OOM). Secretos generados con `secrets.token_urlsafe` y guardados fuera del repo en `~/.config/finanza-pro/nas-credentials.env` (perms 600).
+- **Script de despliegue idempotente** (`/tmp/opencode/nas_deploy.py`): tarball del repo (excluye .git, node_modules, dist, caches, DBs) → SFTP → extracción → `.env` en el NAS (perms 600) → compose up. Sin sshpass: todo vía paramiko; sudo con `echo pass | sudo -S -p ''` (el usuario no está en el grupo docker).
+- **Bug real de producción atrapado en smoke test**: el superadmin global (`company_id=None`) recibía 500 (NotNullViolation) en los 6 endpoints que insertaban filas con `company_id=user.company_id` sin guard: GET/POST `/api/accounting/accounts`, POST `/api/accounting/entries`, GET `/api/accounting/trial-balance`, POST `/api/clients`, POST `/api/investments`. Los flujos que primero hacen lookup company-scoped (POST /api/loans, /api/collections/cases, colaterales, solicitudes) ya devolvían 404 limpio y quedan como están.
+- **Fix**: guard `deps.ensure_company(user)` en los 6 sitios → 400 "Esta operación requiere una empresa asignada" (mismo patrón que ya existía en otros writes). Tests de regresión `backend/tests/test_superadmin_scoping.py` (9 pruebas: 6× 400 superadmin, 2× 404 limpio en flujos con lookup previo, 1 control positivo de flujo de empresa normal). **Suite completa: 222 passed / 0 failed** (213 anteriores + 9 regresión). Smoke test post-repliegue en producción: todo OK.
+- **Convención de tests de regresión**: bodies válidos para pydantic antes del guard; `uuid.uuid4().hex` (32 chars, no `str(uuid4())` con guiones que excede `max_length=32` de los schemas).
+
 ## Correcciones realizadas
 1. `LineStatus` convertido a `Enum` puro en `types.py` (estados por identidad).
 2. `mora.py:45` gate de flat_fee corregido.
@@ -223,4 +231,4 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
 - Node 22.22.1; frontend en `frontend/` (`npm install` ya ejecutado). Dev: `cd frontend && npm run dev` (Vite en :5173 con proxy a :8000). Build: `npm run build`.
 - Ejecutar tests backend: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 213 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13, E2E integrales Fase 18: 9, despliegue Fase 19: 6). Frontend Fase 3: `tsc --noEmit` limpio + build de producción OK.
+- **Estado actual: 222 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13, E2E integrales Fase 18: 9, despliegue Fase 19: 6, regresión superadmin Fase 22: 9). Frontend Fase 3: `tsc --noEmit` limpio + build de producción OK.

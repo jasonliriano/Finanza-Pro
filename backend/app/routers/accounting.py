@@ -38,10 +38,11 @@ def list_accounts(request: Request, db: Session = Depends(get_db),
                   user: models.User = Depends(deps.require_permission(
                       Permission.accounting_read))):
     """Plan contable de la empresa (sembrado bajo demanda)."""
-    ledger.ensure_chart(db, user.company_id)
+    cid = deps.ensure_company(user)
+    ledger.ensure_chart(db, cid)
     db.commit()
     rows = db.scalars(select(models.Account).where(
-        models.Account.company_id == user.company_id,
+        models.Account.company_id == cid,
         models.Account.is_active.is_(True)).order_by(models.Account.code)).all()
     return [schemas.AccountOut.model_validate(a) for a in rows]
 
@@ -53,14 +54,15 @@ def create_account(body: schemas.AccountCreate, request: Request,
                    user: models.User = Depends(deps.require_permission(
                        Permission.accounting_write))):
     """Crea una cuenta del plan contable. Duplicado de código → 409."""
-    ledger.ensure_chart(db, user.company_id)
+    cid = deps.ensure_company(user)
+    ledger.ensure_chart(db, cid)
     exists = db.scalar(select(models.Account).where(
-        models.Account.company_id == user.company_id,
+        models.Account.company_id == cid,
         models.Account.code == body.code))
     if exists is not None:
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"Ya existe la cuenta con código {body.code}")
-    acc = models.Account(company_id=user.company_id, code=body.code,
+    acc = models.Account(company_id=cid, code=body.code,
                          name=body.name, type=body.type)
     db.add(acc)
     db.flush()
@@ -112,11 +114,12 @@ def create_manual_entry(body: schemas.ManualEntryIn, request: Request,
     """Asiento manual cuadrado. Debe==Haber o 422; cuenta inexistente → 422."""
     from decimal import Decimal
 
+    cid = deps.ensure_company(user)
     lines = [(ln.account_code, Decimal(ln.debit or "0"),
               Decimal(ln.credit or "0")) for ln in body.lines]
     try:
         entry = ledger.post_entry(
-            db, company_id=user.company_id, source="manual",
+            db, company_id=cid, source="manual",
             description=body.description, lines=lines,
             created_by=user.id, entry_date=body.entry_date)
     except ValueError as exc:
@@ -134,9 +137,10 @@ def trial_balance(request: Request, db: Session = Depends(get_db),
                   user: models.User = Depends(deps.require_permission(
                       Permission.accounting_read))):
     """Sumas por cuenta: debe, haber y saldo neto."""
-    ledger.ensure_chart(db, user.company_id)
+    cid = deps.ensure_company(user)
+    ledger.ensure_chart(db, cid)
     db.commit()
-    rows = ledger.trial_balance(db, user.company_id)
+    rows = ledger.trial_balance(db, cid)
     return [schemas.TrialBalanceRowOut(
         code=r["code"], name=r["name"], type=r["type"],
         debit=str(r["debit"]), credit=str(r["credit"]),

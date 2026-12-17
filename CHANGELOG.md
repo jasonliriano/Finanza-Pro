@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.0.1 — corrección post-despliegue (2026-12-17)
+
+Corrección de producción atrapada durante el smoke test del despliegue en
+TrueNAS (Fase 22). Suite completa: 222 pruebas.
+
+### Correcciones
+- **Superadmin global (company_id NULL) ya no provoca 500**: los 6 endpoints
+  que insertaban filas con `company_id=user.company_id` sin guard
+  (GET/POST `/api/accounting/accounts`, POST `/api/accounting/entries`,
+  GET `/api/accounting/trial-balance`, POST `/api/clients`,
+  POST `/api/investments`) ahora pasan por `deps.ensure_company(user)` y
+  devuelven 400 controlado "Esta operación requiere una empresa asignada".
+  Los flujos con lookup company-scoped previo (préstamos, casos de cobranza,
+  garantías, solicitudes) seguían devolviendo 404 limpio y no cambian.
+- **Tests de regresión**: `backend/tests/test_superadmin_scoping.py` (9
+  pruebas: 400 superadmin en los 6 endpoints, 404 limpio en los flujos con
+  lookup previo, control positivo de flujo de empresa normal).
+
+### Despliegue
+- Stack desplegado y verificado en vivo en TrueNAS SCALE 25.10.8 (Docker
+  28.3.1 + Compose v2.38.1) en `/mnt/App_Pool/finanza-pro`; contenedores
+  backend (puerto 8000) + postgres:16-alpine con healthchecks. Secretos fuera
+  del repo (`~/.config/finanza-pro/`, perms 600). Detalles en docs/DEPLOYMENT.md.
+
 ## v1.0.0 — cierre del proyecto (2026-12-17)
 
 Primera versión estable. 20 fases de desarrollo, 213 pruebas automatizadas,

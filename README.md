@@ -93,7 +93,8 @@ Registro completo de decisiones: [docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT
 
 ## Estado del proyecto
 
-**v1.0.0** — primera versión estable (cierre del proyecto). Historial de
+**v1.0.1** — corrección post-despliegue (superadmin global ya no provoca 500).
+La v1.0.0 fue la primera versión estable (cierre del proyecto). Historial de
 versiones en [CHANGELOG.md](CHANGELOG.md).
 
 ## Licencia

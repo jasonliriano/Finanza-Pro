@@ -109,3 +109,33 @@ Ver `.env.example` (comentado y completo). Las críticas en producción:
 5. Login del superadmin → 200; las respuestas llevan
    `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` y, en
    production, `Strict-Transport-Security`.
+
+## Despliegue real realizado: TrueNAS SCALE (Fase 22)
+
+Desplegado y verificado en vivo el 2026-12-16 en el NAS del usuario.
+
+- **Host**: TrueNAS SCALE 25.10.8 (base Debian 12), Docker 28.3.1,
+  Compose v2.38.1, 4 CPUs / 7.5 GiB RAM. Acceso SSH como `truenas_admin`
+  (usuario del grupo `builtin_administrators` pero NO del grupo `docker`:
+  todos los comandos docker van con `sudo`).
+- **Ubicación**: fuente en `/mnt/App_Pool/finanza-pro` (no en el pool `tank`,
+  que tenía 0 GB libres; el docker root vive en App_Pool con ~85G libres).
+  Contenedores: `finanza-pro-backend-1` (puerto 8000 publicado) +
+  `finanza-pro-db-1` (postgres:16-alpine, volumen `pgdata`), ambos con
+  healthchecks. Build de la imagen ON NAS: 42s, sin OOM.
+- **Secretos**: generados con `secrets.token_urlsafe` y almacenados fuera del
+  repo en `~/.config/finanza-pro/nas-credentials.env` (perms 600): credenciales
+  SSH del NAS + `FP_SECRET_KEY`, `FP_DB_PASSWORD`,
+  `FP_BOOTSTRAP_SUPERADMIN_PASSWORD`, `NAS_APP_URL`. El `.env` del NAS vive en
+  el propio NAS con perms 600. Nada de secretos en git.
+- **Transferencia**: sin sshpass disponible; todo vía paramiko (SSH + SFTP).
+  Script idempotente de despliegue: tarball del repo (excluye .git,
+  node_modules, dist, caches, DBs de dev) → SFTP → extracción → `.env` →
+  `sudo docker compose up -d --build`.
+- **Smoke test en producción**: `/api/health` 200; login superadmin 200;
+  SPA y `/login` sirven el root; 404 JSON en `/api/*` desconocido;
+  `/manifest.webmanifest` e íconos PWA 200; endpoints autenticados 200;
+  401 sin token. El smoke test atrapó el bug del superadmin global (500 →
+  corregido con guards `deps.ensure_company` en 6 endpoints; ver Fase 22 en
+  DEVELOPMENT_PROGRESS.md). App en `http://100.101.103.78:8000` (Tailscale;
+  para acceso externo se puede exponer con el cloudflared ya presente en el NAS).
