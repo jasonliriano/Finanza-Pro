@@ -1,5 +1,7 @@
 # Finanza Pro
 
+[![CI](https://github.com/jasonliriano/Finanza-Pro/actions/workflows/ci.yml/badge.svg)](https://github.com/jasonliriano/Finanza-Pro/actions/workflows/ci.yml)
+
 SaaS de gestión de préstamos multiempresa: clientes, originación, motor
 financiero (cuotas francesa/alemana/flat/bullet), pagos, cobranzas,
 solicitudes públicas, garantías, contratos PDF, contabilidad de doble

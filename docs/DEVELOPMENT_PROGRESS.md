@@ -196,7 +196,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 ### CI continuo (Fase 20)
 - **`.github/workflows/ci.yml`** con tres jobs: `backend` (pytest 213 pruebas en matriz Python 3.12/3.13/3.14, con caché pip sobre `backend/requirements.txt`), `frontend` (Node 22, `npm ci` + `npm run build` que ejecuta `tsc -b && vite build`, artefacto `frontend-dist` subido 7 días) y `docker` (construye la imagen de producción y hace smoke test HTTP contra el contenedor real: `/api/health`, SPA en `/`, 404 JSON en `/api/*` desconocido y login del superadmin bootstrap). Se dispara en push a cualquier rama, PRs y `workflow_dispatch`; `concurrency` cancela ejecuciones obsoletas de la misma ref.
 - **Fix de permisos en `backend/Dockerfile`**: el usuario no-root `finanza` se crea ANTES de los COPY (con `--chown=finanza:finanza` en app y dist). Sin esto, un `docker run` sin `FP_DATABASE_URL` (SQLite por defecto → `/app/backend/finanza.db`) fallaba con PermissionError porque `/app/backend` era root:root.
-- **Sin badge en el README** todavía: el repo aún no tiene remote de GitHub configurado; añadir badge cuando exista.
+- **Badge de CI en el README**: el remote `origin` es https://github.com/jasonliriano/Finanza-Pro.git (público, rama por defecto `master`); el badge apunta al workflow `ci.yml`. Helper de credenciales git en modo `store` (~/.git-credentials) para pushes sin interacción.
 
 ## Correcciones realizadas
 1. `LineStatus` convertido a `Enum` puro en `types.py` (estados por identidad).
