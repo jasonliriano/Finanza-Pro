@@ -114,6 +114,16 @@ Ver `.env.example` (comentado y completo). Las críticas en producción:
 
 Desplegado y verificado en vivo el 2026-12-16 en el NAS del usuario.
 
+> **Importante (post-registro)**: desde el 2026-12-16 la app vive como
+> **Custom App registrada en el framework de Apps de TrueNAS** (aparece en
+> Apps → Installed Apps junto a `inventario-facil`), no como stack crudo de
+> compose. Los contenedores son ahora `ix-finanza-pro-backend-1` /
+> `ix-finanza-pro-db-1` y el volumen de Postgres es `ix-finanza-pro_pgdata`.
+> El registro se hizo con `midclt call app.create` (`custom_app: true` +
+> `custom_compose_config_string`); ver sección final de DEVELOPMENT_PROGRESS.md.
+> La URL de acceso no cambió: `http://100.101.103.78:8000` (Tailscale) /
+> `http://10.0.0.15:8000` (LAN).
+
 - **Host**: TrueNAS SCALE 25.10.8 (base Debian 12), Docker 28.3.1,
   Compose v2.38.1, 4 CPUs / 7.5 GiB RAM. Acceso SSH como `truenas_admin`
   (usuario del grupo `builtin_administrators` pero NO del grupo `docker`:
