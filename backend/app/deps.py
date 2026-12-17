@@ -1,16 +1,43 @@
 """Dependencias FastAPI: autenticación JWT, aislamiento multiempresa, RBAC."""
 from __future__ import annotations
 
+import ipaddress
+
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app import models
+from app.config import settings
 from app.db import get_db
 from app.rbac import Permission, has_permission
 from app.security import decode_access_token
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def client_ip(request: Request) -> str:
+    """IP del cliente (rate limiting / auditoría).
+
+    Solo se confía en X-Forwarded-For si FP_TRUST_X_FORWARDED_FOR está activo
+    (detrás de un proxy inverso de confianza que la sobrescribe). Se toma la
+    PRIMERA IP de la cadena (la del cliente real) y se valida como dirección
+    IP; si es inválida se cae a request.client.host. Sin el flag, siempre se
+    usa la IP del peer: un cliente no puede falsificar su origen para evadir
+    el rate limiting.
+    """
+    host = request.client.host if request.client else "unknown"
+    if not settings.trust_x_forwarded_for:
+        return host
+    xff = request.headers.get("x-forwarded-for")
+    if not xff:
+        return host
+    candidate = xff.split(",")[0].strip()
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return host
+    return candidate
 
 
 def get_current_user(

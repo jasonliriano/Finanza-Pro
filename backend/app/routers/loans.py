@@ -6,6 +6,8 @@ lectura reconstruyendo la tabla con el motor y aplicando los pagos registrados.
 """
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import (APIRouter, Depends, HTTPException, Query, Request,
                      Response, status)
 from sqlalchemy import func, select
@@ -286,20 +288,20 @@ def loan_status(loan_id: str, request: Request, db: Session = Depends(get_db),
 
 @router.get("/loans/{loan_id}/settlement", response_model=schemas.SettlementOut)
 def loan_settlement(loan_id: str, request: Request,
-                    as_of: str | None = Query(default=None),
+                    as_of: date | None = Query(default=None,
+                                                description="Fecha YYYY-MM-DD"),
                     include_late_fees: bool = Query(default=False),
                     db: Session = Depends(get_db),
                     user: models.User = Depends(deps.require_permission(
                         Permission.loan_read))):
     """Liquidación anticipada: cuánto falta para cancelar el préstamo."""
-    from datetime import date as _date
-
     loan = _get_loan(db, user, loan_id)
-    as_of_d = _date.fromisoformat(as_of) if as_of else None
+    # P0.5 (Fase 23): as_of se declara como date → FastAPI valida el formato
+    # y devuelve 422 en vez de 500 con un valor inválido.
     # apply_payment muta las líneas in-place (estado vivo); early_settlement
     # deriva de ese estado, por lo que el saldo refleja los pagos registrados.
     view = _rebuild_view(db, loan)
-    result = early_settlement(view.schedule, as_of=as_of_d,
+    result = early_settlement(view.schedule, as_of=as_of,
                               include_late_fees=include_late_fees)
     return schemas.SettlementOut(
         capital_balance=str(result["capital_balance"]),

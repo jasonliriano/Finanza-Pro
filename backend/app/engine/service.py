@@ -141,7 +141,11 @@ def apply_payment(sched: AmortizationSchedule, payments: Sequence,
     capital de cada línea; el excedente fluye a la línea siguiente. El
     sobrepago queda como crédito no aplicado en el LoanView.
     """
-    ordered = sorted(payments, key=lambda p: p.payment_date)
+    # P0.5 (Fase 23): PaymentEvent.payment_date es Optional; si hay None
+    # mezclados con fechas, sorted lanzaba TypeError. Las fechas None se
+    # ordenan primero (date.min) de forma estable.
+    ordered = sorted(payments,
+                     key=lambda p: p.payment_date or date.min)
     for p in ordered:
         _apply_single_payment(sched, p, as_of)
     return build_loan_view(sched, ordered, as_of=as_of)

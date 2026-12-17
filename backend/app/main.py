@@ -13,8 +13,35 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.db import engine, SessionLocal
+from app.deps import client_ip
 from app.models import Base, User, UserRole
 from app.security import hash_password
+
+# P0.3 (Fase 23): el rate limiter in-memory no puede crecer sin cota. Con
+# muchas IPs distintas (o X-Forwarded-For malformado) el dict de claves crecía
+# indefinidamente. max_keys acota la memoria; la evicción borra las ventanas
+# ya expiradas y, si aún se excede el límite, las más antiguas.
+RATE_LIMITER_MAX_KEYS = 10_000
+
+# P0.6 (Fase 23): CSP mínima para el SPA mismo origen (el backend sirve el
+# build de Vite: scripts/estilos/fuentes/manifest de 'self'). Se permite
+# style-src 'unsafe-inline' porque React inyecta estilos inline en atributos
+# (p.ej. barras de progreso). frame-ancestors 'none' refuerza X-Frame-Options.
+CSP_HEADER = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "manifest-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+PERMISSIONS_POLICY_HEADER = (
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+)
 
 
 class RateLimiter:
@@ -22,10 +49,15 @@ class RateLimiter:
 
     En producción multi-usuario usar Redis; la interfaz queda aquí para
     poder sustituirlo sin tocar los routers.
+
+    P0.3: acotado en memoria — cuando el número de claves supera max_keys se
+    evictan las ventanas ya expiradas y, si aun así se excede, las claves con
+    actividad más antigua.
     """
 
-    def __init__(self, per_minute: int):
+    def __init__(self, per_minute: int, max_keys: int = RATE_LIMITER_MAX_KEYS):
         self.per_minute = per_minute
+        self.max_keys = max_keys
         self._hits: dict[str, deque] = defaultdict(deque)
 
     def allow(self, key: str) -> bool:
@@ -33,10 +65,23 @@ class RateLimiter:
         q = self._hits[key]
         while q and now - q[0] > 60:
             q.popleft()
+        if not q and len(self._hits) > self.max_keys:
+            self._evict(now)
         if len(q) >= self.per_minute:
             return False
         q.append(now)
         return True
+
+    def _evict(self, now: float) -> None:
+        """Borra ventanas expiradas; si persiste el exceso, las más viejas."""
+        stale = [k for k, q in self._hits.items() if not q or now - q[-1] > 60]
+        for k in stale:
+            del self._hits[k]
+        excess = len(self._hits) - self.max_keys
+        if excess > 0:
+            by_age = sorted(self._hits.items(), key=lambda kv: kv[1][-1] if kv[1] else 0)
+            for k, _ in by_age[:excess]:
+                del self._hits[k]
 
 
 limiter = RateLimiter(settings.rate_limit_per_minute)
@@ -57,15 +102,14 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def rate_limit_middleware(request: Request, call_next):
         if request.url.path.startswith("/api/") and request.method != "OPTIONS":
-            ip = request.client.host if request.client else "unknown"
-            if not limiter.allow(ip):
+            if not limiter.allow(client_ip(request)):
                 return JSONResponse(status_code=429,
                                     content={"detail": "Demasiadas solicitudes"})
         return await call_next(request)
 
     @app.middleware("http")
     async def security_headers_middleware(request: Request, call_next):
-        """Headers de seguridad en TODA respuesta (Fase 17).
+        """Headers de seguridad en TODA respuesta (Fase 17 / P0.6).
 
         Starlette inserta cada middleware en la posición 0 de la pila, así
         que el definido ÚLTIMO queda como capa MÁS EXTERIOR: este cubre
@@ -78,6 +122,9 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy",
                                    "strict-origin-when-cross-origin")
+        response.headers.setdefault("Content-Security-Policy", CSP_HEADER)
+        response.headers.setdefault("Permissions-Policy",
+                                   PERMISSIONS_POLICY_HEADER)
         if settings.environment == "production":
             response.headers.setdefault(
                 "Strict-Transport-Security",

@@ -1,6 +1,8 @@
 """Routers de autenticación: registro de empresa, login, 2FA, refresh, logout."""
 from __future__ import annotations
 
+import time
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -18,6 +20,53 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 MAX_FAILED_LOGINS = 5
 LOCKOUT_MINUTES = 15
+
+# --- P0.4 (Fase 23): lockout de intentos TOTP, en memoria por (usuario, IP) --
+# SIN cambio de esquema: la tabla User no tiene columnas de fallos TOTP y
+# añadirlas rompería la BD existente del NAS (create_all no hace ALTER sobre
+# tablas ya creadas). El estado vive en el proceso: se pierde al reiniciar,
+# igual que el rate limiter de main.py. Clave: (user_id, ip) → [fallos,
+# bloqueado_hasta_monotonic]. OrderedDict da orden de acceso para evicción.
+_TOTP_MAX_TRACKED = 10_000
+_totp_failures: "OrderedDict[tuple[str, str], list]" = OrderedDict()
+
+
+def _totp_evict(now: float) -> None:
+    """Borra entradas inútiles (sin fallos pendientes ni bloqueo vigente)."""
+    stale = [k for k, e in _totp_failures.items()
+             if e[0] == 0 and e[1] <= now]
+    for k in stale:
+        del _totp_failures[k]
+    excess = len(_totp_failures) - _TOTP_MAX_TRACKED
+    if excess > 0:
+        for k, _ in list(_totp_failures.items())[:excess]:
+            del _totp_failures[k]
+
+
+def _totp_record_failure(user_id: str, ip: str | None) -> None:
+    """Cuenta un fallo TOTP; al llegar al máximo fija el lockout."""
+    key = (user_id, ip or "-")
+    entry = _totp_failures.get(key)
+    now = time.monotonic()
+    if entry is None:
+        entry = [0, 0.0]
+        _totp_failures[key] = entry
+    entry[0] += 1
+    _totp_failures.move_to_end(key)
+    if entry[0] >= MAX_FAILED_LOGINS:
+        entry[0] = 0
+        entry[1] = now + LOCKOUT_MINUTES * 60
+    if len(_totp_failures) > _TOTP_MAX_TRACKED:
+        _totp_evict(now)
+
+
+def _totp_is_locked(user_id: str, ip: str | None) -> bool:
+    entry = _totp_failures.get((user_id, ip or "-"))
+    return entry is not None and entry[1] > time.monotonic()
+
+
+def _totp_clear(user_id: str, ip: str | None) -> None:
+    _totp_failures.pop((user_id, ip or "-"), None)
 
 
 def _as_naive_utc(dt: datetime) -> datetime:
@@ -134,9 +183,19 @@ def login_2fa(body: schemas.TwoFactorRequest, request: Request,
     user = _check_credentials(db, str(body.email), body.password, ip)
     if not user.totp_enabled or not user.totp_secret:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "2FA no habilitado")
+    # P0.4 (Fase 23): lockout de intentos TOTP (in-memory, usuario+IP),
+    # análogo al lockout de contraseña de _check_credentials.
+    if _totp_is_locked(user.id, ip):
+        audit(db, user, "auth.2fa_locked", ip_address=ip)
+        db.commit()  # persistir auditoría antes del rollback de get_db
+        raise HTTPException(status.HTTP_423_LOCKED,
+                            "Demasiados intentos; cuenta bloqueada temporalmente")
     if not verify_totp(user.totp_secret, body.totp_code):
+        _totp_record_failure(user.id, ip)
         audit(db, user, "auth.2fa_failed", ip_address=ip)
+        db.commit()  # persistir auditoría antes del rollback de get_db
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Código 2FA inválido")
+    _totp_clear(user.id, ip)
     pair = _issue_tokens(db, user)
     audit(db, user, "auth.login_2fa_ok", ip_address=ip)
     return schemas.LoginResponse(access_token=pair.access_token,
