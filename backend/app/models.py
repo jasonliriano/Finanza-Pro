@@ -524,3 +524,74 @@ class EmailMessage(Base):
         DateTime(timezone=True), default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True)
+
+
+class CompanyFinancialSettings(Base):
+    """Configuración financiera por defecto de la empresa (Fase 24).
+
+    Relación 1:1 con Company. Vive SOLO en el panel proveedor: el cliente
+    nunca la ve ni la configura; el simulador del portal y la pre-carga de
+    términos de préstamos la consumen como fuente de valores por defecto.
+    Los términos de cada préstamo siguen siendo inmutables
+    (Loan.terms_snapshot) una vez emitidos.
+    """
+    __tablename__ = "company_financial_settings"
+    __table_args__ = (
+        UniqueConstraint("company_id", name="uq_fin_settings_company"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False)
+    # Método de amortización por defecto
+    default_method: Mapped[str] = mapped_column(String(32), nullable=False,
+                                                 default="french")
+    # french | german | flat_interest_at_maturity | bullet
+    default_round_strategy: Mapped[str] = mapped_column(String(16), nullable=False,
+                                                         default="half_up")
+    # half_up | half_even | down | up
+    default_periodicity: Mapped[str] = mapped_column(String(16), nullable=False,
+                                                      default="monthly")
+    # daily | weekly | biweekly | monthly | quarterly | semiannual | annual
+    # Tasa fija anual (%) aplicada en el simulador y pre-cargada en préstamos.
+    fixed_rate_pct: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False,
+                                                     default=Decimal("0"))
+    # Mora: % diario sobre el saldo vencido (0 = sin mora configurada).
+    late_fee_daily_rate_pct: Mapped[Decimal] = mapped_column(
+        Numeric(18, 6), nullable=False, default=Decimal("0"))
+    # Gracia en días para cargos morosos (LoanTerms.grace_days).
+    grace_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class InviteCode(Base):
+    """Código de invitación para auto-registro en el portal cliente (Fase 24).
+
+    Generado con `secrets.token_urlsafe` (inalterable por enumeración); la
+    empresa lo crea desde el panel proveedor con usos máximos y caducidad
+    opcionales. El registro valida el código en una transacción atómica:
+    un código agotado o caducado devuelve 410/403 y nunca crea usuario.
+    """
+    __tablename__ = "invite_codes"
+    __table_args__ = (
+        Index("ix_invite_codes_company", "company_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False)
+    code: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    max_uses: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    uses: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)

@@ -11,7 +11,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # (Fase 23 / P0.1). Generar secretos reales:
 #   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 DEFAULT_SECRET_KEY = "change-me-in-production"
-DEFAULT_BOOTSTRAP_PASSWORD = "ChangeMe!2024"
+# Contraseña de bootstrap por defecto (Fase 24). Débil a propósito: el
+# validador de production exige override vía FP_BOOTSTRAP_SUPERADMIN_PASSWORD.
+DEFAULT_BOOTSTRAP_PASSWORD = "mikejason1118"
+DEFAULT_BOOTSTRAP_SUPERADMIN_EMAIL = "jasonliriano11@gmail.com"
 
 
 class Settings(BaseSettings):
@@ -45,7 +48,7 @@ class Settings(BaseSettings):
     # build existe, el backend lo sirve: /assets montado + fallback SPA.
     static_dir: str = ""
 
-    bootstrap_superadmin_email: str = "superadmin@finanza.pro"
+    bootstrap_superadmin_email: str = DEFAULT_BOOTSTRAP_SUPERADMIN_EMAIL
     bootstrap_superadmin_password: str = DEFAULT_BOOTSTRAP_PASSWORD
 
     @model_validator(mode="after")

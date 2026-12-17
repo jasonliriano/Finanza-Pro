@@ -6,14 +6,15 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { isClientMode } from '../mode'
 import type { Permission } from '../auth/rbac'
 import { useTheme } from '../hooks'
 import { enumLabel } from './ui'
 import { OnboardingTour, TOUR_KEY } from './OnboardingTour'
 import {
-  IconBarChart, IconBell, IconBanknote, IconBook, IconGlobe, IconHelp, IconHome,
-  IconInbox, IconLogout, IconMoon, IconPhone, IconSearch, IconShield, IconSun,
-  IconTrendingUp, IconUsers,
+  IconBarChart, IconBell, IconBanknote, IconBook, IconGear, IconGlobe, IconHelp,
+  IconHome, IconInbox, IconLogout, IconMoon, IconPhone, IconPlus, IconSearch,
+  IconShield, IconSun, IconTicket, IconTrendingUp, IconUsers,
 } from './icons'
 
 interface NavItem {
@@ -22,6 +23,8 @@ interface NavItem {
   icon: ReactNode
   perm?: Permission
   superadminOnly?: boolean
+  /** Solo el rol company_admin (Fase 24: config financiera y códigos). */
+  companyAdminOnly?: boolean
   /** Marca para el tour de onboarding (atributo data-tour). */
   tour?: string
 }
@@ -40,24 +43,37 @@ export function Layout({ children }: { children: ReactNode }) {
   // Cierra el menú móvil al navegar (cambio de ruta), no solo al cambiar de usuario.
   useEffect(() => { setMenuOpen(false) }, [location])
 
-  const items: NavItem[] = [
-    { to: '/', label: 'Panel', icon: <IconHome /> },
-    { to: '/clients', label: 'Clientes', icon: <IconPhone />, perm: 'client_read' },
-    { to: '/loans', label: 'Préstamos', icon: <IconBanknote />, perm: 'loan_read' },
-    { to: '/applications', label: 'Solicitudes', icon: <IconInbox />, perm: 'loan_read' },
-    { to: '/collections', label: 'Cobranzas', icon: <IconSearch />, perm: 'collection_manage' },
-    { to: '/accounting', label: 'Contabilidad', icon: <IconBook />, perm: 'accounting_read' },
-    { to: '/investments', label: 'Inversionistas', icon: <IconTrendingUp />, perm: 'investor_read' },
-    { to: '/reports', label: 'Reportes', icon: <IconBarChart />, perm: 'report_read' },
-    { to: '/notifications', label: 'Notificaciones', icon: <IconBell />, tour: 'notifications' },
-    { to: '/audit', label: 'Auditoría', icon: <IconShield />, perm: 'audit_read' },
-    { to: '/users', label: 'Usuarios', icon: <IconUsers />, perm: 'user_manage' },
-    { to: '/platform', label: 'Plataforma', icon: <IconGlobe />, superadminOnly: true },
-    { to: '/settings', label: 'Mi cuenta', icon: <IconUsers /> },
-  ]
+  const items: NavItem[] = isClientMode
+    ? [
+        // Portal del prestatario (:3001): superficie mínima, sin condiciones
+        // financieras visibles — las fija el servidor.
+        { to: '/', label: 'Mis préstamos', icon: <IconBanknote /> },
+        { to: '/apply', label: 'Solicitar préstamo', icon: <IconPlus /> },
+        { to: '/simulate', label: 'Simulador', icon: <IconBarChart /> },
+        { to: '/settings', label: 'Mi cuenta', icon: <IconUsers /> },
+      ]
+    : [
+        { to: '/', label: 'Panel', icon: <IconHome /> },
+        { to: '/clients', label: 'Clientes', icon: <IconPhone />, perm: 'client_read' },
+        { to: '/loans', label: 'Préstamos', icon: <IconBanknote />, perm: 'loan_read' },
+        { to: '/applications', label: 'Solicitudes', icon: <IconInbox />, perm: 'loan_read' },
+        { to: '/collections', label: 'Cobranzas', icon: <IconSearch />, perm: 'collection_manage' },
+        { to: '/accounting', label: 'Contabilidad', icon: <IconBook />, perm: 'accounting_read' },
+        { to: '/investments', label: 'Inversionistas', icon: <IconTrendingUp />, perm: 'investor_read' },
+        { to: '/reports', label: 'Reportes', icon: <IconBarChart />, perm: 'report_read' },
+        { to: '/notifications', label: 'Notificaciones', icon: <IconBell />, tour: 'notifications' },
+        { to: '/audit', label: 'Auditoría', icon: <IconShield />, perm: 'audit_read' },
+        { to: '/users', label: 'Usuarios', icon: <IconUsers />, perm: 'user_manage' },
+        { to: '/platform', label: 'Plataforma', icon: <IconGlobe />, superadminOnly: true },
+        // Fase 24: solo el administrador de la empresa configura las condiciones.
+        { to: '/settings/financial', label: 'Configuración financiera', icon: <IconGear />, companyAdminOnly: true },
+        { to: '/invite-codes', label: 'Códigos de invitación', icon: <IconTicket />, companyAdminOnly: true },
+        { to: '/settings', label: 'Mi cuenta', icon: <IconUsers /> },
+      ]
 
   const visible = items.filter((it) => {
     if (it.superadminOnly) return isSuperadmin
+    if (it.companyAdminOnly) return user?.role === 'company_admin'
     if (!it.perm) return true
     return can(it.perm)
   })
@@ -99,7 +115,9 @@ export function Layout({ children }: { children: ReactNode }) {
           </span>
           <div>
             <div className="text-sm font-bold text-white">Finanza Pro</div>
-            <div className="text-[11px] text-slate-400">Gestión de préstamos</div>
+            <div className="text-[11px] text-slate-400">
+              {isClientMode ? 'Portal de préstamos' : 'Gestión de préstamos'}
+            </div>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto px-3">{nav}</div>

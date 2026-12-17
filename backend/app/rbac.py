@@ -38,6 +38,9 @@ class Permission(str, Enum):
     report_read = "report:read"
     # Auditoría
     audit_read = "audit:read"
+    # Portal cliente (Fase 24): solo datos propios
+    portal_read = "portal:read"
+    portal_write = "portal:write"
     # Panel superadmin
     superadmin = "superadmin"
 
@@ -84,7 +87,11 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.accounting_read, Permission.report_read,
         Permission.audit_read,
     },
-    UserRole.client: set(),          # portal de cliente (fases siguientes)
+    # Fase 24: portal cliente — permisos mínimos de "solo datos propios".
+    # Los endpoints del portal filtran SIEMPRE por el usuario autenticado
+    # (email único global + aislamiento de company_id): un cliente nunca ve
+    # datos de otro cliente.
+    UserRole.client: {Permission.portal_read, Permission.portal_write},
     UserRole.investor: {Permission.investor_read},
 }
 

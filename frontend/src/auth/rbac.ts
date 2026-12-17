@@ -14,6 +14,7 @@ export const PERMISSIONS = [
   'accounting_read', 'accounting_write',
   'investor_read', 'investor_manage',
   'report_read', 'audit_read', 'superadmin',
+  'portal_read', 'portal_write',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
@@ -41,7 +42,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly Permission[]> = {
     'client_read', 'loan_read', 'accounting_read', 'accounting_write', 'report_read',
   ],
   auditor: ['client_read', 'loan_read', 'accounting_read', 'report_read', 'audit_read'],
-  client: [],
+  client: ['portal_read', 'portal_write'],
   investor: ['investor_read'],
   superadmin: [...PERMISSIONS], // '*' en el backend
 }

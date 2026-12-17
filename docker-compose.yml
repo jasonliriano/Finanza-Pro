@@ -31,7 +31,7 @@ services:
       FP_DATABASE_URL: postgresql+psycopg://finanza:${FP_DB_PASSWORD}@db:5432/finanza
       FP_ENVIRONMENT: production
       FP_SECRET_KEY: ${FP_SECRET_KEY:?fijar FP_SECRET_KEY en .env}
-      FP_BOOTSTRAP_SUPERADMIN_EMAIL: ${FP_BOOTSTRAP_SUPERADMIN_EMAIL:-superadmin@finanza.pro}
+      FP_BOOTSTRAP_SUPERADMIN_EMAIL: ${FP_BOOTSTRAP_SUPERADMIN_EMAIL:-jasonliriano11@gmail.com}
       FP_BOOTSTRAP_SUPERADMIN_PASSWORD: ${FP_BOOTSTRAP_SUPERADMIN_PASSWORD:?fijar FP_BOOTSTRAP_SUPERADMIN_PASSWORD en .env}
       # Mismo origen: CORS se queda vacío (no se emite ningún header).
       FP_CORS_ORIGINS: ""

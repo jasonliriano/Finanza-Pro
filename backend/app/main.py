@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.config import settings
 from app.db import engine, SessionLocal
@@ -138,9 +138,10 @@ def create_app() -> FastAPI:
         _seed_superadmin()
         _backfill_charts()
 
-    from app.routers import (accounting, applications, audit, auth, clients,
-                             collections, collaterals, investments, loans,
-                             notifications, pwa, reports, users)
+    from app.routers import (accounting, applications, audit, auth,
+                             clients, collections, collaterals,
+                             financial_settings, investments, loans,
+                             notifications, portal, pwa, reports, users)
 
     app.include_router(auth.router)
     app.include_router(users.router)
@@ -155,6 +156,8 @@ def create_app() -> FastAPI:
     app.include_router(audit.router)
     app.include_router(reports.router)
     app.include_router(notifications.router)
+    app.include_router(financial_settings.router)
+    app.include_router(portal.router)
     app.include_router(pwa.router)
 
     @app.get("/api/health")
@@ -219,7 +222,13 @@ def _mount_frontend(app: FastAPI) -> None:
 
 
 def _seed_superadmin() -> None:
-    """Crea el superadmin bootstrap si no existe (idempotente)."""
+    """Crea el superadmin bootstrap si no existe (idempotente).
+
+    Fase 24: además desactiva la cuenta legacy ``superadmin@finanza.pro``
+    cuando el bootstrap configurado es distinto y ya existe al menos otro
+    superadmin activo. La salvaguarda anti lockout evita desactivar la
+    única cuenta superadmin de un despliegue que la usa a propósito.
+    """
     email = settings.bootstrap_superadmin_email.lower()
     with SessionLocal() as db:
         existing = db.scalar(select(User).where(User.email == email))
@@ -229,6 +238,32 @@ def _seed_superadmin() -> None:
                         full_name="Superadmin", role=UserRole.superadmin,
                         company_id=None, is_active=True))
             db.commit()
+        _deactivate_legacy_superadmin(db, email)
+
+
+# Cuenta superadmin usada como default hasta la Fase 24. Se desactiva al
+# arrancar SOLO si el bootstrap configurado es distinto y hay otro superadmin
+# activo (ver _deactivate_legacy_superadmin).
+LEGACY_BOOTSTRAP_EMAIL = "superadmin@finanza.pro"
+
+
+def _deactivate_legacy_superadmin(db, current_email: str) -> None:
+    """Fase 24: desactiva superadmin@finanza.pro con salvaguarda anti lockout."""
+    if current_email == LEGACY_BOOTSTRAP_EMAIL:
+        # El despliegue usa explícitamente la cuenta legacy: no tocarla.
+        return
+    legacy = db.scalar(select(User).where(
+        User.email == LEGACY_BOOTSTRAP_EMAIL,
+        User.role == UserRole.superadmin))
+    if legacy is None or not legacy.is_active:
+        return
+    other_active = db.scalar(select(func.count()).select_from(User).where(
+        User.role == UserRole.superadmin,
+        User.is_active.is_(True),
+        User.email != LEGACY_BOOTSTRAP_EMAIL))
+    if other_active:
+        legacy.is_active = False
+        db.commit()
 
 
 def _backfill_charts() -> None:

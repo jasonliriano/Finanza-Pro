@@ -217,6 +217,7 @@ const ENUM_LABELS: Record<string, string> = {
   open: 'Abierto',
   resolved: 'Resuelto',
   withdrawn: 'Retirado',
+  revoked: 'Revocado',
   released: 'Liberado',
   executed: 'Ejecutado',
   // Cronograma (mayúsculas)
@@ -268,6 +269,23 @@ const ENUM_LABELS: Record<string, string> = {
   auditor: 'Auditor',
   // (el rol "client" ya está cubierto por la entidad "client", mismo valor)
   investor: 'Inversionista',
+  // Fase 24: configuración financiera de la empresa (panel proveedor)
+  french: 'Francés (cuota fija)',
+  german: 'Alemán (amortización fija)',
+  flat_interest_at_maturity: 'Interés simple al vencimiento',
+  bullet: 'Bala (ballon)',
+  half_up: 'Medio arriba',
+  half_even: 'Medio par (bancario)',
+  down: 'Redondear abajo',
+  up: 'Redondear arriba',
+  // Periodicidades (Fase 24)
+  daily: 'Diario',
+  weekly: 'Semanal',
+  biweekly: 'Quincenal',
+  monthly: 'Mensual',
+  quarterly: 'Trimestral',
+  semiannual: 'Semestral',
+  annual: 'Anual',
 }
 
 /** Traduce un valor enum crudo al español; si se desconoce, devuelve el original. */

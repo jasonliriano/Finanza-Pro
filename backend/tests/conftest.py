@@ -26,8 +26,8 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 
 # Email/contraseña del superadmin sembrado en el startup (app.config).
-SUPERADMIN_EMAIL = "superadmin@finanza.pro"
-SUPERADMIN_PASSWORD = "ChangeMe!2024"
+SUPERADMIN_EMAIL = "jasonliriano11@gmail.com"
+SUPERADMIN_PASSWORD = "mikejason1118"
 
 
 @pytest.fixture(scope="session")

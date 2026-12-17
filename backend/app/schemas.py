@@ -851,3 +851,149 @@ class UnreadCountOut(BaseModel):
 
 class MarkAllOut(BaseModel):
     marked: int
+
+
+# ---------------------------------------------------------------------------
+# Fase 24: doble puerto — portal cliente (:3001) + panel proveedor (:3002)
+# ---------------------------------------------------------------------------
+
+
+class PortalRegisterIn(BaseModel):
+    """Auto-registro de cliente en el portal con código de invitación.
+
+    El código lo genera la empresa desde el panel proveedor (inalterable,
+    ``secrets.token_urlsafe``); el registro valida el código en una
+    transacción atómica y nunca crea usuario si es inválido.
+    """
+
+    code: str = Field(min_length=8, max_length=64)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=2, max_length=200)
+
+
+class PortalApplicationIn(BaseModel):
+    """Solicitud de préstamo desde el portal autenticado.
+
+    El cliente NO elige condiciones financieras (método, tasa, periodicidad,
+    redondeo): esas las fija la configuración financiera de la empresa en el
+    servidor. El cliente solo aporta identificación, monto, plazo (cuotas) y
+    notas. La moneda tampoco se acepta: se fija desde Company.currency.
+    """
+
+    document_type: str = Field(pattern="^(cedula|rnc)$")
+    document_number: str = Field(min_length=1, max_length=40)
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, max_length=200)  # jurídica
+    phone: str | None = Field(default=None, max_length=30)
+    product_name: str = Field(min_length=2, max_length=200)
+    amount: str = Field(pattern=_DECIMAL_RE)
+    installments: int = Field(ge=1, le=1200)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def _identity_rules(self) -> "PortalApplicationIn":
+        # Mismas reglas de identidad fiscal que PublicApplicationCreate.
+        if self.document_type == "cedula" and not (self.first_name
+                                                   and self.last_name):
+            raise ValueError("cedula requiere first_name y last_name")
+        if self.document_type == "rnc" and not self.name:
+            raise ValueError("rnc requiere name")
+        return self
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _empty_notes_to_none(cls, v: object):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class FinancialSettingsIn(BaseModel):
+    """Configuración financiera por defecto de la empresa (solo proveedor).
+
+    El cliente nunca ve ni edita estas condiciones: el simulador del portal
+    y la pre-carga de términos las consumen como valores por defecto. Los
+    términos de cada préstamo siguen siendo inmutables una vez emitidos.
+    """
+
+    default_method: str = Field(
+        pattern="^(french|german|flat_interest_at_maturity|bullet)$")
+    default_round_strategy: str = Field(
+        pattern="^(half_up|half_even|down|up)$")
+    default_periodicity: str = Field(
+        pattern="^(daily|weekly|biweekly|monthly|quarterly|semiannual|annual)$")
+    fixed_rate_pct: str = Field(pattern=_DECIMAL_RE)
+    late_fee_daily_rate_pct: str = Field(pattern=_DECIMAL_RE)
+    grace_days: int = Field(ge=0, le=3650)
+
+
+class FinancialSettingsOut(BaseModel):
+    default_method: str
+    default_round_strategy: str
+    default_periodicity: str
+    fixed_rate_pct: str
+    late_fee_daily_rate_pct: str
+    grace_days: int
+    updated_at: datetime | None = None
+
+    @field_validator("fixed_rate_pct", "late_fee_daily_rate_pct", mode="before")
+    @classmethod
+    def _numeric_to_str(cls, v):
+        # SQLAlchemy Numeric devuelve Decimal; el contrato JSON es string.
+        return str(v)
+
+    model_config = {"from_attributes": True}
+
+
+class InviteCodeCreate(BaseModel):
+    """Generación de código de invitación (solo company_admin)."""
+
+    max_uses: int = Field(default=1, ge=1, le=100000)
+    expires_at: datetime | None = None
+
+
+class InviteCodeOut(BaseModel):
+    id: str
+    code: str
+    max_uses: int
+    uses: int
+    expires_at: datetime | None
+    is_active: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SimulateIn(BaseModel):
+    """Simulador del portal cliente: el cliente solo introduce monto y plazo.
+
+    La tasa, el método y el resto de condiciones los aporta el servidor
+    desde la configuración financiera de la empresa (motor Decimal).
+    """
+
+    amount: str = Field(pattern=_DECIMAL_RE)
+    installments: int = Field(ge=1, le=1200)
+
+
+class SimulateOut(BaseModel):
+    """Resultado de la simulación (sin persistencia)."""
+
+    currency: str
+    terms: dict
+    lines: List[ScheduleLineOut]
+    total_interest: str
+    total_paid: str
+
+
+class PortalLoanSummaryOut(BaseModel):
+    """Resumen de préstamo del portal cliente (solo datos propios)."""
+
+    id: str
+    product_name: str
+    status: str
+    principal: str
+    currency: str
+    created_at: datetime
+    approved_at: datetime | None

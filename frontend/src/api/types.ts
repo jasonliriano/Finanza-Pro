@@ -409,6 +409,85 @@ export interface UnreadCountOut {
   unread: number
 }
 
+// --- Fase 24: portal del cliente y configuración financiera ---
+
+export interface FinancialSettingsIn {
+  default_method: string
+  default_round_strategy: string
+  default_periodicity: string
+  fixed_rate_pct: string
+  late_fee_daily_rate_pct: string
+  grace_days: number
+}
+
+export interface FinancialSettingsOut {
+  default_method: string
+  default_round_strategy: string
+  default_periodicity: string
+  fixed_rate_pct: string
+  late_fee_daily_rate_pct: string
+  grace_days: number
+  updated_at: string | null
+}
+
+export interface InviteCodeCreate {
+  max_uses: number
+  expires_at: string | null
+}
+
+export interface InviteCodeOut {
+  id: string
+  code: string
+  max_uses: number
+  uses: number
+  expires_at: string | null
+  is_active: boolean
+  created_at: string
+}
+
+export interface SimulateIn {
+  amount: string
+  installments: number
+}
+
+export interface SimulateOut {
+  currency: string
+  terms: Record<string, unknown>
+  lines: ScheduleLineOut[]
+  total_interest: string
+  total_paid: string
+}
+
+export interface PortalLoanSummaryOut {
+  id: string
+  product_name: string
+  status: string
+  principal: string
+  currency: string
+  created_at: string
+  approved_at: string | null
+}
+
+export interface PortalRegisterIn {
+  code: string
+  email: string
+  password: string
+  full_name: string
+}
+
+export interface PortalApplicationIn {
+  document_type: 'cedula' | 'rnc'
+  document_number: string
+  first_name: string | null
+  last_name: string | null
+  name: string | null
+  phone: string | null
+  product_name: string
+  amount: string
+  installments: number
+  notes: string | null
+}
+
 export interface NotificationOut {
   id: string
   kind: string

@@ -7,7 +7,7 @@ import {
   setTokens,
 } from '../api/client'
 import { purgeApiCache } from '../pwa'
-import type { LoginResponse, TokenPair, UserOut } from '../api/types'
+import type { LoginResponse, PortalRegisterIn, TokenPair, UserOut } from '../api/types'
 import { permissionsForRole, type Permission } from './rbac'
 
 interface AuthState {
@@ -16,6 +16,8 @@ interface AuthState {
   login: (email: string, password: string) => Promise<'ok' | 'needs_2fa'>
   login2fa: (email: string, password: string, code: string) => Promise<void>
   registerCompany: (payload: Record<string, unknown>) => Promise<void>
+  /** Fase 24: auto-registro de cliente del portal con código de invitación. */
+  portalRegister: (payload: PortalRegisterIn) => Promise<void>
   logout: () => Promise<void>
   refreshUser: () => Promise<void>
   can: (perm: Permission) => boolean
@@ -74,6 +76,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await refreshUser()
   }, [refreshUser])
 
+  // Fase 24: registro de cliente del portal (código de invitación → TokenPair).
+  // Mismo patrón que registerCompany: purga de caché + tokens + refreshUser.
+  const portalRegister = useCallback(async (payload: PortalRegisterIn) => {
+    const pair = await api<TokenPair>('/api/portal/register', { method: 'POST', body: payload })
+    purgeApiCache()
+    setTokens(pair.access_token, pair.refresh_token)
+    await refreshUser()
+  }, [refreshUser])
+
   const logout = useCallback(async () => {
     try {
       const rt = getRefreshToken()
@@ -97,11 +108,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     login,
     login2fa,
     registerCompany,
+    portalRegister,
     logout,
     refreshUser,
     can,
     isSuperadmin: user?.role === 'superadmin',
-  }), [user, loading, login, login2fa, registerCompany, logout, refreshUser, can])
+  }), [user, loading, login, login2fa, registerCompany, portalRegister, logout, refreshUser, can])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

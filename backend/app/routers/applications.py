@@ -24,6 +24,7 @@ from app import deps, models, schemas
 from app.db import get_db
 from app.models import CompanyStatus, utcnow
 from app.engine import LoanTerms, terms_to_dict
+from app.routers.financial_settings import get_or_create_settings
 from app.services import notify
 from app.rbac import Permission
 
@@ -211,7 +212,13 @@ def approve_application(application_id: str,
         else:
             client.is_active = True  # reactivar si fue desactivado
 
-        # Snapshot de condiciones desde lo solicitado (start_date = desembolso).
+        # Snapshot de condiciones desde lo solicitado (start_date =
+        # desembolso). La solicitud sólo lleva las condiciones financieras
+        # pedidas; el resto (redondeo, mora, días de gracia) se PRE-LLena
+        # desde la configuración financiera de la empresa (Fase 24): esas
+        # reglas viven exclusivamente en el panel proveedor. El snapshot
+        # resultante queda inmutable y sigue siendo la fuente de verdad.
+        fin_settings = get_or_create_settings(db, app_.company_id)
         terms = LoanTerms(
             principal=app_.amount,
             annual_rate_pct=app_.rate_pct,
@@ -221,6 +228,9 @@ def approve_application(application_id: str,
             method=app_.method,
             installments=app_.installments,
             start_date=utcnow().date(),
+            grace_days=fin_settings.grace_days,
+            late_fee_daily_rate_pct=fin_settings.late_fee_daily_rate_pct,
+            round_strategy=fin_settings.default_round_strategy,
         )
         loan = models.Loan(
             company_id=app_.company_id,

@@ -41,6 +41,8 @@ Cada usuario tiene un rol que determina qué puede ver y hacer. La matriz de per
 | investor:manage (gestionar inversiones) | ✅ | ✅ | — | — | — | — | — | — | — | — |
 | report:read (ver reportes) | ✅ | ✅ | ✅ | ✅ | — | — | ✅ | ✅ | — | — |
 | audit:read (ver auditoría) | ✅ | ✅ | — | — | — | — | — | ✅ | — | — |
+| portal:read (portal del cliente) | — | — | — | — | — | — | — | — | ✅ | — |
+| portal:write (portal del cliente) | — | — | — | — | — | — | — | — | ✅ | — |
 
 Notas:
 - **superadmin**: rol global de la plataforma. Ve y gestiona todas las empresas desde `/platform` (activar, suspender o cerrar tenants). No necesita empresa asignada.
@@ -51,10 +53,10 @@ Notas:
 - **collector**: cobrador. Ve clientes y préstamos en mora, gestiona casos de cobranza y registra pagos.
 - **accountant**: contabilidad. Lectura de clientes/préstamos, escritura contable, reportes.
 - **auditor**: solo lectura + acceso al registro de auditoría.
-- **client**: rol reservado para el futuro portal del cliente (fases siguientes).
+- **client**: portal del prestatario (puerto :3001). Solo ve y gestiona SUS propios datos: registro con código de invitación, simulador de préstamo, solicitud de préstamo y "mis préstamos". Nunca ve ni configura las condiciones financieras de la empresa.
 - **investor**: solo lectura de inversiones.
 
-> El superadmin global se bootstrapa con `superadmin@finanza.pro` (contraseña inicial definida al desplegar). Cambie la contraseña tras el primer acceso.
+> El superadmin global se bootstrapa al arrancar con `jasonliriano11@gmail.com` / `mikejason1118` (configurable vía FP_*). La cuenta legacy `superadmin@finanza.pro` se desactiva automáticamente al arrancar si el bootstrap configurado es distinto y ya existe otro superadmin activo (salvaguarda anti lockout). Cambie la contraseña tras el primer acceso.
 
 ---
 
@@ -135,7 +137,53 @@ Solicitud pública → Aprobación → Desembolso → Pagos → Liquidación / M
 
 ---
 
-## 4. Consejos de uso (UX)
+## 4. Portal del cliente (puerto :3001 — Fase 24)
+
+El **portal del prestatario** es una superficie mínima e independiente del
+panel de la empresa. El cliente nunca ve ni configura las condiciones
+financieras (método de amortización, tasa, periodicidad, redondeo): esas las
+fija la empresa en el panel proveedor y el servidor las aplica.
+
+### 4.1 Obtener cuenta (dos vías)
+1. **Auto-registro con código de invitación**: la empresa genera códigos en
+   el panel proveedor (`/invite-codes`, rol `company_admin`). El cliente
+   ingresa el código + su correo, contraseña y nombre completo en el portal.
+   El código puede tener usos máximos y fecha de expiración; el registro es
+   atómico (nunca crea usuario si el código es inválido).
+2. **Creación manual por la empresa**: la empresa puede crear la cuenta del
+   cliente directamente desde `/users` con rol `client`.
+
+### 4.2 Simulador
+- El cliente solo introduce **monto** y **plazo (cuotas)**. La tasa es fija y
+  viene de la configuración financiera de la empresa; la simulación se
+  calcula en el servidor con el motor Decimal (sin duplicar lógica en el
+  navegador) y no persiste nada.
+
+### 4.3 Solicitud de préstamo
+- El cliente envía su solicitud desde el portal autenticado: identificación
+  (cédula o RNC), producto, monto, plazo y notas. La solicitud entra al
+  buzón interno `/applications` de la empresa igual que una solicitud
+  pública; al aprobarla se crea el Cliente y el Préstamo.
+- El cliente NO elige condiciones financieras: método, tasa, periodicidad,
+  redondeo, gracia y mora los fija la configuración financiera de la empresa.
+
+### 4.4 Mis préstamos
+- Lista de los préstamos propios (derivada en lectura: el vínculo portal ↔
+  cliente se hace por correo electrónico + aislamiento de empresa). Solo ve
+  SUS datos; nunca los de otro cliente.
+
+### 4.5 Configuración financiera (solo panel proveedor)
+- El `company_admin` define en `/settings` (panel :3002) los valores por
+  defecto: método de amortización (francés/alemán/flat/bullet), estrategia
+  de redondeo, periodicidad, tasa fija %, mora diaria % y días de gracia.
+- Esos valores pre-cargan el formulario de préstamos del proveedor y los
+  campos de gracia/mora/redondeo al aprobar solicitudes. Cada préstamo puede
+  tener override puntual; el `terms_snapshot` del préstamo emitido es la
+  fuente única de verdad.
+
+---
+
+## 5. Consejos de uso (UX)
 
 - **Modo oscuro**: use el toggle de tema (☀️/🌙) en la barra superior. Su preferencia se guarda en `localStorage` (`fp_theme`) y se respeta en cada dispositivo.
 - **Contadores "N de M"**: las listas paginadas muestran cuántos elementos ve de un total, para que sepa siempre si hay más.
@@ -146,7 +194,7 @@ Solicitud pública → Aprobación → Desembolso → Pagos → Liquidación / M
 
 ---
 
-## 5. Solución de problemas
+## 6. Solución de problemas
 
 | Problema | Causa probable | Solución |
 |---|---|---|
@@ -159,4 +207,4 @@ Solicitud pública → Aprobación → Desembolso → Pagos → Liquidación / M
 
 ---
 
-*Finanza Pro — Gestión de préstamos para financieras. Versión de esta guía: Fase 23 (P3 UX).*
+*Finanza Pro — Gestión de préstamos para financieras. Versión de esta guía: Fase 24 (doble puerto).*

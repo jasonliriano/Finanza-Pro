@@ -29,8 +29,9 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 21. Cierre / v1.0.0 | ✅ Completada (LICENSE MIT, CHANGELOG.md, tag anotado v1.0.0, GitHub Release; suite 213/213 + CI verde en los 5 jobs) |
 | 22. Producción NAS + bugfix | ✅ Completada (despliegue vivo en TrueNAS SCALE vía docker compose; fix de 500 del superadmin global: 6 endpoints con guard `ensure_company` → 400 controlado; suite 222/222) |
 | 23. Auditoría integral (P0–P4) | ✅ Completada (seguridad bloqueante, PWA real con SW v2, bugs funcionales, UX/intuición: dark mode, modales accesibles, tour de onboarding, guía de usuario en español, limpieza + ESLint react-hooks; suite 252/252) |
+| 24. Doble puerto (portal cliente :3001 + panel proveedor :3002) | 🔄 En progreso (backend completo: 267/267; frontend en curso) |
 
-**Proyecto cerrado en v1.0.0; auditoría Fase 23 completada.** Suite 252 pruebas, CI continuo verde.
+**Proyecto cerrado en v1.0.0; auditoría Fase 23 completada. Fase 24 (doble puerto) en progreso.** Suite 267 pruebas backend en verde.
 
 ## Decisiones de diseño
 
@@ -229,6 +230,22 @@ Auditoría completa por prioridad (P0 seguridad → P1 PWA → P2 bugs → P3 UX
 - **Decisión vigente**: el email de usuario permanece único GLOBAL entre empresas (decisión del usuario; documentado en la guía).
 - **Tests**: 252 passed (222 de la Fase 22 + 8 P0 + 7 P1 + 15 P2 en `test_phase23.py`). Build frontend verde con tsconfig strict.
 
+### Doble puerto: portal cliente + panel proveedor (Fase 24)
+Alcance y criterios en `/home/lsd/.opencode/plan/finanza-pro-fase24-dual-port.md`.
+
+- **Dos puertos reales, un codebase**: `VITE_PORTAL=client|provider` elige el modo de build; scripts `dev:client` (:3001) y `dev:provider` (:3002) con proxy Vite a :8000 (sin CORS en dev). El panel proveedor conserva TODO el panel admin existente + la nueva página de configuración financiera; el portal cliente es una superficie mínima (registro por código, simulador, solicitud, "mis préstamos").
+- **Modelos nuevos (sin ALTER)**: `CompanyFinancialSettings` (1:1 con Company: default_method, default_round_strategy, default_periodicity, fixed_rate_pct, late_fee_daily_rate_pct, grace_days) e `InviteCode` (código inalterable `secrets.token_urlsafe(24)`, company_id, max_uses, uses, expires_at, is_active).
+- **Config financiera SOLO del proveedor**: vive exclusivamente en el panel (`GET/PUT /api/settings/financial`, guard directo de rol `company_admin` — el superadmin global se excluye porque su company_id es NULL). El cliente nunca ve ni configura método/tasa/periodicidad: `LoanTermsIn` exige términos explícitos en el formulario del proveedor (pre-cargado desde GET /api/settings/financial, con override por préstamo permitido); `terms_snapshot` inmutable sigue siendo la fuente única de verdad.
+- **Pre-carga en aprobación**: `applications.py approve` inyecta grace_days/late_fee_daily_rate_pct/round_strategy desde la configuración financiera de la empresa (las solicitudes no llevan esos campos).
+- **Portal del cliente**: `POST /api/portal/register` (código de invitación → cuenta rol `client`; orden de validación: código desconocido 404 genérico, revocado 403, expirado 410, agotado 409, empresa inactiva 403, email duplicado 409; el código se bloquea con FOR UPDATE antes de incrementarlo). `POST /api/portal/applications`, `GET /api/portal/my-loans` (+X-Total-Count), `GET /api/portal/my-loans/{loan_id}`, `POST /api/portal/simulate` (el cliente solo introduce monto y plazo; tasa y condiciones las aporta el servidor).
+- **Vínculo portal User ↔ Client sin DDL**: cadena derivada por email — las solicitudes del portal fuerzan `application.email = user.email` server-side; "mis préstamos" se deriva en lectura (`loan_applications.email == user.email` + aislamiento de company_id → `application.client_id` → loans). Funciona para ambas vías de creación de cuenta (auto-registro con código y creación manual por la empresa).
+- **Login unificado**: `/api/auth/login` es agnóstico de rol — los clientes del portal se autentican por el mismo endpoint; el registro del portal emite tokens con el mismo patrón `_issue_tokens` (rota refresh: revoca activo, crea nuevo 14 días, resetea failed_logins, marca last_login_at).
+- **Permisos**: `Permission.portal_read/portal_write` en `rbac.py`; rol `client` solo tiene esos dos (los endpoints del portal filtran SIEMPRE por el usuario autenticado). Espejo en `frontend/src/auth/rbac.ts`.
+- **Superadmin bootstrap**: defaults nuevos `jasonliriano11@gmail.com` / `mikejason1118` (`config.py`). `_deactivate_legacy_superadmin` en startup desactiva `superadmin@finanza.pro` de forma idempotente SOLO si el bootstrap configurado difiere del legacy Y existe ≥1 superadmin activo distinto (salvaguarda anti lockout). El fail-fast de producción sigue exigiendo override de contraseña débil.
+- **Dinero/tasas como strings decimales** en todos los contratos nuevos (patrón `_DECIMAL_RE`); el motor sigue Decimal-only, sin float. El frontend formatea con `format.ts` (aritmética entera sobre dígitos).
+- **Auditoría**: acciones `settings.financial_updated`, `invite_code.created`, `invite_code.revoked`, `portal.registered`, `application.submitted`.
+- **Tests**: 267 passed (252 anteriores + 15 Fase 24 en `test_phase24.py`). Convención: comparar dinero/tasas con `Decimal(...) ==` (el motor cuantiza a 6 decimales).
+
 ## Correcciones realizadas
 1. `LineStatus` convertido a `Enum` puro en `types.py` (estados por identidad).
 2. `mora.py:45` gate de flat_fee corregido.
@@ -248,6 +265,6 @@ Auditoría completa por prioridad (P0 seguridad → P1 PWA → P2 bugs → P3 UX
 
 ## Entorno
 - Python 3.14.4 del sistema; dependencias con `pip3 install --user --break-system-packages`.
-- Node 22.22.1; frontend en `frontend/` (`npm install` ya ejecutado). Dev: `cd frontend && npm run dev` (Vite en :5173 con proxy a :8000). Build: `npm run build`.
+- Node 22.22.1; frontend en `frontend/` (`npm install` ya ejecutado). Dev: `cd frontend && npm run dev:client` (portal cliente en :3001) o `npm run dev:provider` (panel proveedor en :3002); ambos con proxy a la API en :8000. Build: `npm run build`.
 - Ejecutar tests backend: `cd backend && python3 -m pytest tests/ -q -p no:warnings`.
-- **Estado actual: 252 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13, E2E integrales Fase 18: 9, despliegue Fase 19: 6, regresión superadmin Fase 22: 9, auditoría Fase 23: 30 en `test_phase23.py`+`test_pwa_phase23.py`). Frontend: build de producción limpio (`tsc -b` strict + Vite) y `npm run lint` (ESLint react-hooks) sin problemas.
+- **Estado actual: 267 passed / 0 failed** (auth 8, aislamiento 11, clientes 5, motor 43, préstamos 10, cobranzas 8, solicitudes 10, garantías 9, contratos PDF 5, contabilidad 9, inversionistas 9, reportes Fase 13: 15, seguridad Fase 17: 12, notificaciones Fase 14: 12, PWA Fase 15: 14, superadmin Fase 16: 13, E2E integrales Fase 18: 9, despliegue Fase 19: 6, regresión superadmin Fase 22: 9, auditoría Fase 23: 30 en `test_phase23.py`+`test_pwa_phase23.py`, Fase 24: 15 en `test_phase24.py`). Frontend: build de producción limpio (`tsc -b` strict + Vite) y `npm run lint` (ESLint react-hooks) sin problemas.

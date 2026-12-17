@@ -6,7 +6,8 @@ SaaS de gestión de préstamos multiempresa: clientes, originación, motor
 financiero (cuotas francesa/alemana/flat/bullet), pagos, cobranzas,
 solicitudes públicas, garantías, contratos PDF, contabilidad de doble
 partida, inversionistas, reportes gerenciales, notificaciones, auditoría y
-consola de plataforma para superadmin. PWA instalable.
+consola de plataforma para superadmin. Doble puerto desde la Fase 24:
+portal del prestatario (:3001) + panel del proveedor (:3002). PWA instalable.
 
 ## Stack
 
@@ -30,9 +31,9 @@ backend/
     deps.py             get_current_user, require_permission, ensure_company, audit
     schemas.py          contratos Pydantic
     engine/             motor financiero puro (Decimal, sin FastAPI/ORM)
-    routers/            12 routers de dominio + PWA
+    routers/            14 routers de dominio + PWA
     services/           contract_pdf, ledger, notify, reports
-  tests/                18 archivos de pruebas (+ conftest), 213 pruebas
+  tests/                22 archivos de pruebas (+ conftest), 267 pruebas
   Dockerfile            multi-stage (node compila SPA → python sirve API+dist)
 frontend/
   src/                  15 páginas, cliente HTTP con refresh single-flight
@@ -49,12 +50,23 @@ docker-compose.yml           Postgres + backend con healthchecks
 # API (:8000)
 cd backend && python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Frontend (:5173, proxy /api y rutas PWA → :8000)
-cd frontend && npm install && npm run dev
+# Frontend modo cliente — portal del prestatario (:3001, proxy /api → :8000)
+cd frontend && npm install && npm run dev:client
+
+# Frontend modo proveedor — panel de la empresa (:3002, proxy /api → :8000)
+cd frontend && npm run dev:provider
 ```
 
+El modo se elige con la variable `VITE_PORTAL=client|provider` (un solo
+codebase React; `VITE_PORTAL=client` muestra el portal del prestatario con
+registro por código de invitación, simulador, solicitud y "mis préstamos";
+`VITE_PORTAL=provider` muestra el panel completo de la empresa).
+
 El superadmin bootstrap se siembra al arrancar
-(`superadmin@finanza.pro` / `ChangeMe!2024`, configurable vía FP_*).
+(`jasonliriano11@gmail.com` / `mikejason1118`, configurable vía FP_*). La
+cuenta legacy `superadmin@finanza.pro` se desactiva automáticamente al
+arrancar si el bootstrap configurado es distinto y ya existe otro superadmin
+activo (salvaguarda anti lockout).
 
 ## Pruebas
 
@@ -62,8 +74,9 @@ El superadmin bootstrap se siembra al arrancar
 cd backend && python3 -m pytest tests/ -q -p no:warnings
 ```
 
-213 pruebas: motor financiero (43), aislamiento multiempresa, E2E journeys
-cruzados (Fase 18) y despliegue (Fase 19). CI en GitHub Actions
+267 pruebas: motor financiero (43), aislamiento multiempresa, E2E journeys
+cruzados (Fase 18), despliegue (Fase 19) y portal cliente + configuración
+financiera (Fase 24). CI en GitHub Actions
 (`.github/workflows/ci.yml`): pytest en matriz Python 3.12/3.13/3.14,
 build del frontend con Node 22 y smoke test de la imagen Docker.
 
