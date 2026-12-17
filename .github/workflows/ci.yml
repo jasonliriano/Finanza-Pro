@@ -77,13 +77,14 @@ jobs:
         run: |
           set -euo pipefail
           # FP_BOOTSTRAP_SUPERADMIN_EMAIL debe fijarse igual que en producción:
-          # el .env del NAS anula el email bootstrap a superadmin@finanza.pro.
+          # el .env del NAS anula el email bootstrap a mjliriano@gmail.com
+          # (cambio de ops 2026-12-17; antes era superadmin@finanza.pro).
           # Sin este override, el bootstrap crearía la cuenta con el email
           # default (jasonliriano11@gmail.com) y el login del smoke daría 401.
           docker run -d --name fp-ci -p 8391:8000 \
             -e FP_SECRET_KEY=ci-smoke-key \
             -e FP_ENVIRONMENT=production \
-            -e FP_BOOTSTRAP_SUPERADMIN_EMAIL=superadmin@finanza.pro \
+            -e FP_BOOTSTRAP_SUPERADMIN_EMAIL=mjliriano@gmail.com \
             -e FP_BOOTSTRAP_SUPERADMIN_PASSWORD='Ci!Smoke2024' \
             finanza-pro:ci
           healthy=""
@@ -110,7 +111,7 @@ jobs:
           echo "== login del superadmin bootstrap =="
           curl -fsS -X POST http://127.0.0.1:8391/api/auth/login \
             -H 'Content-Type: application/json' \
-            -d '{"email":"superadmin@finanza.pro","password":"Ci!Smoke2024"}' \
+            -d '{"email":"mjliriano@gmail.com","password":"Ci!Smoke2024"}' \
             | head -c 200; echo
           docker rm -f fp-ci >/dev/null
       - name: Logs del contenedor si falla

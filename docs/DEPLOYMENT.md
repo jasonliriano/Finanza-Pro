@@ -242,8 +242,10 @@ idempotente del compose rendered → poll healthy). Smoke test:
 ### Verificado en vivo (smoke 31/31)
 
 - Health, CSP, SPA proveedor (`:8000`) y SPA portal (`:3001` + proxy `/api`).
-- Login superadmin (en prod el email bootstrap es `superadmin@finanza.pro`,
-  override vía `FP_BOOTSTRAP_SUPERADMIN_EMAIL` en el `.env` del NAS).
+- Login superadmin (en prod el email bootstrap es `mjliriano@gmail.com`,
+  override vía `FP_BOOTSTRAP_SUPERADMIN_EMAIL` en el `.env` del NAS; el
+  cambio de ops del 2026-12-17 dejó la cuenta legacy
+  `superadmin@finanza.pro` desactivada en la DB).
 - Flujo completo de impersonación: impersonate → `/api/auth/me` con rol
   efectivo `company_admin` → paridad in-company (`/api/clients` 200) →
   `/api/superadmin/*` 403 by design → exit 204 → el token original del
