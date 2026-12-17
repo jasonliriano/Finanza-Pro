@@ -1,8 +1,43 @@
-# Despliegue a producción — Finanza Pro (Fase 19)
+# Despliegue a producción — Finanza Pro (Fase 24)
 
-El modelo de despliegue es **mismo origen**: el backend FastAPI sirve además
-el SPA compilado (`frontend/dist`). No hay segundo servicio web, no hay CORS
-y el service worker PWA vive en el scope raíz de la API.
+El modelo de despliegue es **mismo origen** en cada puerto: el backend
+FastAPI sirve además el SPA compilado del **panel proveedor** (`frontend/dist`,
+build por defecto) y un segundo contenedor nginx sirve el SPA del **portal
+cliente** en `:3001` proxyeando `/api` al backend. No hay CORS y el service
+worker PWA vive en el scope raíz de la API.
+
+## Arquitectura (doble puerto, Fase 24)
+
+```
+[Prestatario]  ──> nginx :3001 (portal, SPA modo cliente)
+                     ├── /api/*                        → proxy → backend:8000
+                     ├── /manifest.webmanifest, /sw.js,  → proxy → backend:8000
+                     │   /icons/*
+                     └── resto                          → SPA del cliente
+[Panel proveedor] ──> uvicorn :8000
+                     ├── /api/*      → routers FastAPI
+                     ├── /sw.js, /manifest.webmanifest, /icons/*  → PWA
+                     ├── /assets/*    → StaticFiles (build Vite proveedor)
+                     └── resto GET    → fallback SPA (index.html)
+```
+
+- El portal (nginx) y el backend corren en la misma red de compose: el
+  hostname `backend` se resuelve por DNS de Docker. nginx necesita el backend
+  disponible al cargar su config; el `depends_on: condition: service_healthy`
+  + `restart: unless-stopped` garantizan la convergencia.
+- **Rate limiting con XFF**: el nginx del portal SOBRESCRIBE
+  `X-Forwarded-For` con `$remote_addr` (no lo añade) y el backend corre con
+  `FP_TRUST_X_FORWARDED_FOR=true`, así cada prestatario recibe su propia
+  ventana de rate limiting en vez de compartir la IP del contenedor nginx.
+  **Trade-off aceptado**: un usuario del tailnet con acceso directo a `:8000`
+  podría falsificar XFF y evadir el rate limiting; si eso importa, exponer el
+  portal detrás del mismo proxy externo que termine TLS y desactivar el
+  acceso directo a `:8000`.
+- `frontend/Dockerfile.portal`: multi-stage `node:22-alpine` (build
+  `npm run build:client`, que hornea `VITE_PORTAL=client`) → `nginx:alpine`
+  con `frontend/nginx-portal.conf`. El build cliente NO registra service
+  worker (lo decide `main.tsx`), pero el manifest y los íconos los sirve el
+  backend en runtime: nginx los proxyea.
 
 ## Arquitectura
 
@@ -109,6 +144,10 @@ Ver `.env.example` (comentado y completo). Las críticas en producción:
 5. Login del superadmin → 200; las respuestas llevan
    `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` y, en
    production, `Strict-Transport-Security`.
+6. Portal cliente (`:3001`): `GET /` → HTML del SPA cliente;
+   `GET /api/health` a través del proxy → 200; el bundle JS del portal no
+   contiene etiquetas exclusivas del proveedor (p.ej. "Gestión de
+   préstamos"), señal de que `VITE_PORTAL=client` se horneó bien.
 
 ## Despliegue real realizado: TrueNAS SCALE (Fase 22)
 
@@ -149,3 +188,33 @@ Desplegado y verificado en vivo el 2026-12-16 en el NAS del usuario.
   corregido con guards `deps.ensure_company` en 6 endpoints; ver Fase 22 en
   DEVELOPMENT_PROGRESS.md). App en `http://100.101.103.78:8000` (Tailscale;
   para acceso externo se puede exponer con el cloudflared ya presente en el NAS).
+## Doble puerto en producción: TrueNAS SCALE (Fase 24)
+
+Desplegado y verificado en vivo el 2026-12-17. El NAS ahora sirve **los dos
+portales**:
+
+- `http://100.101.103.78:8000` → panel **proveedor** (SPA build por
+  defecto, servido por el backend FastAPI en mismo origen).
+- `http://100.101.103.78:3001` → portal **cliente** (nginx sirviendo el SPA
+  `VITE_PORTAL=client` y proxyeando `/api` + PWA al backend).
+
+### Piezas nuevas
+
+- `frontend/nginx-portal.conf`: config de nginx del portal (proxy `/api/`,
+  `/manifest.webmanifest`, `/sw.js`, `/icons/` → `backend:8000`; fallback SPA;
+  headers de seguridad solo en las respuestas que sirve nginx; XFF
+  sobreescrito con `$remote_addr`).
+- `frontend/Dockerfile.portal`: build multi-stage
+  `node:22-alpine` (`npm run build:client`) → `nginx:alpine`.
+- `docker-compose.yml`: servicio `portal` (`:3001`, `depends_on` backend
+  healthy) + `FP_TRUST_X_FORWARDED_FOR: "true"` en el backend.
+
+### Nota sobre el compose rendered de TrueNAS
+
+En el NAS la app vive como Custom App del framework de Apps, cuyo compose
+renderizado (`.../app_configs/finanza-pro/versions/1.0.0/templates/rendered/docker-compose.yaml`)
+lo regenera TrueNAS. El script de despliegue de Fase 24
+(`~/.config/finanza-pro/nas_deploy_portal.py`) parchea ese YAML con PyYAML
+para añadir el servicio `portal` y el env `FP_TRUST_X_FORWARDED_FOR`. Si
+TrueNAS regenera el compose (update/reinstall de la app), volver a ejecutar
+ese script restaura el servicio `portal`.

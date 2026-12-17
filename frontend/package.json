@@ -8,7 +8,7 @@
     "dev:client": "VITE_PORTAL=client vite",
     "dev:provider": "VITE_PORTAL=provider vite",
     "build": "tsc -b && vite build",
-    "build:client": "VITE_PORTAL=client vite build",
+    "build:client": "tsc -b && VITE_PORTAL=client vite build",
     "build:provider": "VITE_PORTAL=provider vite build",
     "preview": "vite preview",
     "lint": "eslint src"

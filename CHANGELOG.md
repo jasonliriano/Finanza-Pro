@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.1.0 — Fase 24 en producción: doble puerto (2026-12-17)
+
+El NAS sirve ahora **los dos portales**: panel proveedor en `:8000` (backend
+FastAPI, mismo origen) y portal cliente en `:3001` (nginx).
+
+### Nuevo
+- **Portal cliente en producción** (`frontend/Dockerfile.portal` +
+  `frontend/nginx-portal.conf`): imagen nginx que sirve el SPA compilado con
+  `VITE_PORTAL=client` y proxyea `/api`, `/manifest.webmanifest`, `/sw.js` y
+  `/icons/*` al backend. Mismo origen desde el navegador, sin CORS.
+- **Servicio `portal`** en `docker-compose.yml` (`:3001`, depende del backend
+  healthy) y `FP_TRUST_X_FORWARDED_FOR: "true"` en el backend: el nginx del
+  portal sobrescribe XFF con `$remote_addr`, así cada prestatario tiene su
+  propia ventana de rate limiting. Trade-off documentado en
+  `docs/DEPLOYMENT.md` (acceso directo a `:8000` permitiría falsificar XFF).
+- `frontend/package.json`: `build:client` incluye ahora `tsc -b` (paridad de
+  type-check con el build del proveedor).
+
 ## v1.0.1 — corrección post-despliegue (2026-12-17)
 
 Corrección de producción atrapada durante el smoke test del despliegue en

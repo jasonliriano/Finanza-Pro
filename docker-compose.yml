@@ -1,11 +1,13 @@
-# Fase 19: despliegue de producción (backend FastAPI + PostgreSQL).
+# Fase 24: despliegue de producción (portal cliente :3001 + backend FastAPI
+# con el panel proveedor :8000 + PostgreSQL).
 #
 #   cp .env.example .env   # y fijar FP_SECRET_KEY
 #   docker compose up --build -d
 #
-# El backend sirve el SPA compilado en el mismo origen (:8000), por lo que
-# NO hace falta CORS ni un segundo servicio web. Compose lee variables del
-# archivo .env de la raíz del repo para la sustitución.
+# El backend sirve el SPA del PROVEEDOR en el mismo origen (:8000). El
+# servicio `portal` (nginx) sirve el SPA del CLIENTE en :3001 y proxyea
+# /api + PWA al backend: mismo origen desde el navegador, sin CORS.
+# Compose lee variables del archivo .env de la raíz del repo.
 
 services:
   db:
@@ -36,6 +38,11 @@ services:
       # Mismo origen: CORS se queda vacío (no se emite ningún header).
       FP_CORS_ORIGINS: ""
       FP_RATE_LIMIT_PER_MINUTE: ${FP_RATE_LIMIT_PER_MINUTE:-120}
+      # El nginx del portal sobrescribe XFF con la IP real del cliente; el
+      # backend confía en ella para el rate limiting por prestatario.
+      # Trade-off: el acceso directo a :8000 permitiría falsificar XFF
+      # (ver docs/DEPLOYMENT.md).
+      FP_TRUST_X_FORWARDED_FOR: "true"
     ports:
       - "8000:8000"
     depends_on:
@@ -47,6 +54,27 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    restart: unless-stopped
+
+  # Fase 24: portal del prestatario (:3001). nginx sirve el SPA compilado
+  # con VITE_PORTAL=client y proxyea /api + PWA al backend. nginx resuelve
+  # el hostname `backend` al cargar la config: si el backend no existe,
+  # nginx sale y la política de reinicio converge.
+  portal:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile.portal
+    ports:
+      - "3001:3001"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3001/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
 volumes:
