@@ -7,7 +7,7 @@ import { useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { ApplicationOut, PublicApplicationCreate } from '../api/types'
 import { useAction, useFetch } from '../hooks'
-import { fmtMoney, shortId } from '../format'
+import { fmtMoney, isValidMoneyInput, shortId } from '../format'
 import {
   Badge, Button, Card, EmptyState, ErrorBox, Field, Input, PageHeader,
   Select, Spinner, Table, Td,
@@ -148,8 +148,22 @@ export function PublicApply() {
         <form className="space-y-4 p-5" onSubmit={(e) => {
           e.preventDefault()
           act.run(async () => {
+            // Validación local del dinero: mismo patrón que el backend (evita 422).
+            if (!isValidMoneyInput(form.amount.trim())) {
+              throw new Error('Monto solicitado inválido: use un decimal positivo, p. ej. 50000.00')
+            }
+            if (!isValidMoneyInput(form.rate_pct.trim())) {
+              throw new Error('Tasa % inválida: use un decimal, p. ej. 12 o 12.5')
+            }
             await api<unknown>(`/api/public/applications/${encodeURIComponent(token)}`, {
-              method: 'POST', body: form,
+              method: 'POST',
+              body: {
+                ...form,
+                amount: form.amount.trim(),
+                rate_pct: form.rate_pct.trim(),
+                // EmailStr del backend rechaza cadena vacía: enviar null.
+                email: form.email?.trim() || null,
+              },
             })
             setDone(true)
           })

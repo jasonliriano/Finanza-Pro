@@ -1,9 +1,12 @@
 """Garantías (Fase 9): colaterales ligados a un préstamo.
 
 El valor estimado es informativo (no altera el motor financiero). El ciclo
-de vida es active → released|executed; una vez liberada o ejecutada la
-garantía no se edita ni elimina (queda como trazabilidad). RBAC: lectura
-con loan_read, gestión con loan_write.
+de vida es active → released|executed|deleted; una vez liberada, ejecutada
+o eliminada la garantía no se edita (queda como trazabilidad). RBAC:
+lectura con loan_read, gestión con loan_write.
+
+Fase 23: el borrado es lógico (status="deleted") para preservar
+trazabilidad; las consultas de listado lo excluyen.
 """
 from __future__ import annotations
 
@@ -37,6 +40,7 @@ def _get_collateral(db: Session, user: models.User,
         select(models.Collateral).where(
             models.Collateral.id == collateral_id,
             models.Collateral.company_id == user.company_id,
+            models.Collateral.status != "deleted",
         )
     )
     if col is None:
@@ -57,7 +61,8 @@ def list_collaterals(loan_id: str, request: Request,
     rows = db.scalars(
         select(models.Collateral)
         .where(models.Collateral.loan_id == loan_id,
-               models.Collateral.company_id == user.company_id)
+               models.Collateral.company_id == user.company_id,
+               models.Collateral.status != "deleted")
         .order_by(models.Collateral.created_at)
     ).all()
     return list(rows)
@@ -137,7 +142,10 @@ def delete_collateral(collateral_id: str, request: Request,
                             "Solo se eliminan garantías activas")
     deps.audit(db, user, "collateral.deleted", entity="collateral",
                entity_id=col.id, detail=col.type, ip_address=_ip(request))
-    db.delete(col)
+    # Fase 23: borrado lógico (trazabilidad); no se elimina la fila.
+    col.status = "deleted"
+    col.updated_at = utcnow()
+    db.flush()
     db.commit()
 
 

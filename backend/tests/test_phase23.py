@@ -1,4 +1,4 @@
-"""Fase 23: correcciones P0.
+"""Fase 23: correcciones P0 y P2.
 
 Cubre:
 - P0.1 fail-fast de configuración insegura en production (Settings).
@@ -8,6 +8,9 @@ Cubre:
   fallos; el estado se limpia con éxito y el lockout es por clave.
 - P0.5 `as_of` inválido → 422 (antes 500); el motor tolera
   PaymentEvent.payment_date=None mezclado con fechas.
+- P2.10 búsqueda libre `q` en /api/audit/logs.
+- P2 paginación limit/offset: clients, users, investments, delinquent.
+- P2 validación de `assigned_to` en casos de cobranza (422 si inválido).
 """
 from __future__ import annotations
 
@@ -295,3 +298,184 @@ def test_engine_apply_payment_tolerates_none_dates():
     view = apply_payment(sched, events)
     assert view.total_paid == 1500  # money() devuelve Decimal cuantizado
     assert view.unapplied_credit == 0
+
+
+# --------------------------------------------------------------------------
+# P2 — bugs funcionales: búsqueda de auditoría y paginación
+# --------------------------------------------------------------------------
+
+def test_audit_q_filter(client, company_a):
+    """P2.10: la búsqueda libre `q` de /api/audit/logs filtra de verdad."""
+    ha = auth_header(company_a["access_token"])
+    for i in range(3):
+        _create_client(client, ha, doc=f"002-{i:07d}-1")
+    r = client.get("/api/audit/logs", headers=ha,
+                   params={"q": "client.created", "limit": 200})
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    assert len(rows) >= 3
+    assert all("client.created" in row["action"] for row in rows)
+    # Búsqueda case-insensitive.
+    r = client.get("/api/audit/logs", headers=ha,
+                   params={"q": "CLIENT.CREATED", "limit": 200})
+    assert r.status_code == 200
+    assert len(r.json()) >= 3
+    # Término inexistente → lista vacía (antes el filtro era muerto).
+    r = client.get("/api/audit/logs", headers=ha,
+                   params={"q": "zz-inexistente-zz", "limit": 200})
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+def test_clients_pagination(client, company_a):
+    """P2: GET /api/clients acepta limit/offset."""
+    ha = auth_header(company_a["access_token"])
+    for i in range(3):
+        _create_client(client, ha, doc=f"003-{i:07d}-1")
+    r = client.get("/api/clients", headers=ha, params={"limit": 2})
+    assert r.status_code == 200, r.text
+    assert len(r.json()) == 2
+    r = client.get("/api/clients", headers=ha,
+                   params={"limit": 50, "offset": 2})
+    assert r.status_code == 200
+    assert len(r.json()) == 1
+
+
+def test_users_pagination(client, company_a, request):
+    """P2: GET /api/users acepta limit/offset."""
+    ha = auth_header(company_a["access_token"])
+    for role in ("cashier", "collector"):
+        r = client.post("/api/users", headers=ha, json={
+            "email": _unique_email(role, request),
+            "password": "Secreta123!",
+            "full_name": f"U {role}", "role": role})
+        assert r.status_code == 201, r.text
+    # admin + 2 usuarios nuevos = 3.
+    r = client.get("/api/users", headers=ha, params={"limit": 1})
+    assert r.status_code == 200, r.text
+    assert len(r.json()) == 1
+    r = client.get("/api/users", headers=ha,
+                   params={"limit": 50, "offset": 1})
+    assert r.status_code == 200
+    assert len(r.json()) == 2
+
+
+def test_investments_pagination(client, company_a):
+    """P2: GET /api/investments acepta limit/offset."""
+    ha = auth_header(company_a["access_token"])
+    for i in range(3):
+        r = client.post("/api/investments", headers=ha, json={
+            "investor_name": f"Fondo {i}", "amount": "10000",
+            "date": f"2026-01-{10 + i:02d}"})
+        assert r.status_code == 201, r.text
+    r = client.get("/api/investments", headers=ha, params={"limit": 2})
+    assert r.status_code == 200, r.text
+    assert len(r.json()) == 2
+    r = client.get("/api/investments", headers=ha,
+                   params={"limit": 50, "offset": 2})
+    assert r.status_code == 200
+    assert len(r.json()) == 1
+
+
+def test_delinquent_pagination(client, company_a):
+    """P2: GET /api/collections/delinquent acepta limit/offset."""
+    ha = auth_header(company_a["access_token"])
+    for i in range(2):
+        cid = _create_client(client, ha, doc=f"004-{i:07d}-1")
+        r = client.post("/api/loans", headers=ha, json={
+            "client_id": cid, "product_name": f"Mora {i}",
+            "terms": _french_terms(start="2025-06-01")})
+        assert r.status_code == 201, r.text
+        loan = r.json()
+        r = client.post(f"/api/loans/{loan['id']}/approve", headers=ha)
+        assert r.status_code == 200, r.text
+    r = client.get("/api/collections/delinquent", headers=ha,
+                   params={"limit": 1})
+    assert r.status_code == 200, r.text
+    assert len(r.json()) == 1
+    r = client.get("/api/collections/delinquent", headers=ha,
+                   params={"limit": 50, "offset": 1})
+    assert r.status_code == 200
+    assert len(r.json()) == 1
+
+
+# --------------------------------------------------------------------------
+# P2 — casos de cobranza: validación del cobrador asignado
+# --------------------------------------------------------------------------
+
+def _delinquent_loan(client, h: dict) -> dict:
+    """Préstamo activo con vencimientos pasados → en mora."""
+    cid = _create_client(client, h,
+                         doc=f"005-{_delinquent_loan.n}-{1:07d}")
+    _delinquent_loan.n += 1
+    r = client.post("/api/loans", headers=h, json={
+        "client_id": cid, "product_name": "Préstamo mora validación",
+        "terms": _french_terms(start="2025-06-01")})
+    assert r.status_code == 201, r.text
+    loan = r.json()
+    r = client.post(f"/api/loans/{loan['id']}/approve", headers=h)
+    assert r.status_code == 200, r.text
+    return loan
+
+
+_delinquent_loan.n = 0
+
+
+def test_case_assigned_to_must_be_active_company_user(client, company_a,
+                                                        company_b, request):
+    """P2: assigned_to inválido (inexistente, de otra empresa o inactivo)
+    → 422; un usuario activo de la empresa → 201."""
+    ha = auth_header(company_a["access_token"])
+    hb = auth_header(company_b["access_token"])
+    loan = _delinquent_loan(client, ha)
+
+    # Usuario activo de la empresa A → válido.
+    r = client.post("/api/users", headers=ha, json={
+        "email": _unique_email("cobrador-ok", request),
+        "password": "Secreta123!",
+        "full_name": "Cobrador OK", "role": "cashier"})
+    assert r.status_code == 201, r.text
+    ok_user_id = r.json()["id"]
+    r = client.post("/api/collections/cases", headers=ha, json={
+        "loan_id": loan["id"], "assigned_to": ok_user_id})
+    assert r.status_code == 201, r.text
+    case_id = r.json()["id"]
+
+    # Usuario de otra empresa → 422.
+    r = client.post("/api/users", headers=hb, json={
+        "email": _unique_email("cobrador-b", request),
+        "password": "Secreta456!",
+        "full_name": "Cobrador B", "role": "cashier"})
+    assert r.status_code == 201, r.text
+    other_user_id = r.json()["id"]
+    r = client.post("/api/collections/cases", headers=ha, json={
+        "loan_id": loan["id"], "assigned_to": other_user_id})
+    # El préstamo ya tiene caso abierto → primero 409; resolvemos y reintentamos.
+    assert r.status_code == 409, r.text
+    r = client.patch(f"/api/collections/cases/{case_id}", headers=ha,
+                     json={"status": "resolved"})
+    assert r.status_code == 200, r.text
+    r = client.post("/api/collections/cases", headers=ha, json={
+        "loan_id": loan["id"], "assigned_to": other_user_id})
+    assert r.status_code == 422, r.text
+
+    # Usuario inexistente → 422.
+    r = client.post("/api/collections/cases", headers=ha, json={
+        "loan_id": loan["id"], "assigned_to": "usr-inexistente"})
+    assert r.status_code == 422, r.text
+
+    # Usuario desactivado → 422 (PATCH /api/users/{id}?active=false).
+    r = client.patch(f"/api/users/{ok_user_id}?active=false", headers=ha)
+    assert r.status_code == 200, r.text
+    r = client.post("/api/collections/cases", headers=ha, json={
+        "loan_id": loan["id"], "assigned_to": ok_user_id})
+    assert r.status_code == 422, r.text
+
+    # PATCH del caso con cobrador inválido → 422.
+    r = client.post("/api/collections/cases", headers=ha, json={
+        "loan_id": loan["id"]})
+    assert r.status_code == 201, r.text
+    case_id2 = r.json()["id"]
+    r = client.patch(f"/api/collections/cases/{case_id2}", headers=ha,
+                     json={"assigned_to": other_user_id})
+    assert r.status_code == 422, r.text

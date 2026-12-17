@@ -210,9 +210,14 @@ def test_rbac_collections(client, company_a):
     # Necesita el loan_id real: lo saca del listado de mora.
     rows = client.get("/api/collections/delinquent", headers=hcol).json()
     assert len(rows) >= 1
+    # Fase 23: assigned_to debe ser un usuario activo real de la empresa
+    # (antes el placeholder "me" pasaba por falta de validación).
+    users = client.get("/api/users", headers=h,
+                       params={"limit": 200}).json()
+    col_id = next(u["id"] for u in users if u["role"] == "collector")
     r = client.post("/api/collections/cases", headers=hcol,
                     json={"loan_id": rows[0]["loan_id"],
-                          "assigned_to": "me"})
+                          "assigned_to": col_id})
     assert r.status_code == 201, r.text
 
 

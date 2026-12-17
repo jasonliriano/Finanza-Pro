@@ -8,7 +8,7 @@ import { api } from '../api/client'
 import type { ClientOut, LoanOut } from '../api/types'
 import { useFetch } from '../hooks'
 import { useAuth as useAuthCtx } from '../auth/AuthContext'
-import { fmtDate, shortId } from '../format'
+import { fmtDate, isValidMoneyInput, shortId } from '../format'
 import {
   Badge, Button, EmptyState, ErrorBox, Field, Input, Modal, Select, Table, Td,
 } from '../components/ui'
@@ -60,6 +60,7 @@ export default function LoansPage() {
   const [creating, setCreating] = useState(false)
   const [terms, setTerms] = useState<TermsForm>(defaultTerms)
   const [clientSearch, setClientSearch] = useState('')
+  const [debouncedClientSearch, setDebouncedClientSearch] = useState('')
   const [selectedClientId, setSelectedClientId] = useState(clientId)
   const [productName, setProductName] = useState('')
   const [notes, setNotes] = useState('')
@@ -70,8 +71,16 @@ export default function LoansPage() {
     `/api/loans?status=${encodeURIComponent(statusFilter)}&client_id=${encodeURIComponent(clientId)}&q=${encodeURIComponent(debouncedQ)}&limit=50`,
   )
   const clientMatches = useFetch<ClientOut[]>(
-    creating ? `/api/clients?q=${encodeURIComponent(clientSearch)}&limit=...` : null,
+    creating && debouncedClientSearch.trim().length >= 2
+      ? `/api/clients?q=${encodeURIComponent(debouncedClientSearch.trim())}&limit=50`
+      : null,
   )
+
+  // Debounce 250ms del buscador de clientes del modal de alta.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedClientSearch(clientSearch), 250)
+    return () => clearTimeout(t)
+  }, [clientSearch])
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -93,6 +102,16 @@ export default function LoansPage() {
   async function submitLoan() {
     setFormError(null)
     if (!selectedClientId) { setFormError('Seleccione un cliente'); return }
+    // Validación local del dinero: mismo patrón que el backend (evita 422).
+    if (!isValidMoneyInput(terms.principal.trim())) {
+      setFormError('Monto (principal) inválido: use un decimal positivo, p. ej. 10000.00'); return
+    }
+    if (!isValidMoneyInput(terms.annual_rate_pct.trim())) {
+      setFormError('Tasa % anual inválida: use un decimal no negativo, p. ej. 12 o 12.5'); return
+    }
+    if (!isValidMoneyInput(terms.late_fee_daily_rate_pct.trim())) {
+      setFormError('Mora % diaria inválida: use un decimal no negativo'); return
+    }
     const installments = Number(terms.installments)
     if (!Number.isInteger(installments) || installments < 1) {
       setFormError('Cuotas inválidas'); return
@@ -106,8 +125,8 @@ export default function LoansPage() {
           product_name: productName.trim(),
           notes: notes.trim() || null,
           terms: {
-            principal: terms.principal,
-            annual_rate_pct: terms.annual_rate_pct,
+            principal: terms.principal.trim(),
+            annual_rate_pct: terms.annual_rate_pct.trim(),
             interest_type: terms.interest_type,
             rate_basis: terms.rate_basis,
             periodicity: terms.periodicity,
@@ -116,7 +135,7 @@ export default function LoansPage() {
             start_date: terms.start_date,
             grace_periods: Number(terms.grace_periods) || 0,
             grace_days: Number(terms.grace_days) || 0,
-            late_fee_daily_rate_pct: terms.late_fee_daily_rate_pct,
+            late_fee_daily_rate_pct: terms.late_fee_daily_rate_pct.trim(),
             round_strategy: terms.round_strategy,
           },
         },
@@ -195,7 +214,7 @@ export default function LoansPage() {
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void submitLoan() }}>
             <ErrorBox message={formError} />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Cliente" hint={clientMatches.data ? `${clientMatches.data.length} coincidencia(s)` : 'Busque por nombre o documento'}>
+              <Field label="Cliente" hint={clientMatches.data ? `${clientMatches.data.length} coincidencia(s)` : (debouncedClientSearch.trim().length >= 2 ? 'Sin coincidencias' : 'Busque por nombre o documento (mín. 2 caracteres)')}>
                 <Input
                   value={clientSearch}
                   onChange={(e) => setClientSearch(e.target.value)}

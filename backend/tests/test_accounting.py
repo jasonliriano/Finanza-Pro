@@ -54,8 +54,9 @@ def _create_user(client, h: dict, role: str) -> str:
     return login.json()["access_token"]
 
 
-def test_chart_seeded_on_demand(client, company_a):
-    """El plan contable estándar se siembra bajo demanda."""
+def test_chart_seeded_on_registration(client, company_a):
+    """Fase 23: el plan contable se siembra al registrar la empresa,
+    no bajo demanda en el GET (los GET contables son de solo lectura)."""
     h = _headers(company_a["access_token"])
     r = client.get("/api/accounting/accounts", headers=h)
     assert r.status_code == 200, r.text

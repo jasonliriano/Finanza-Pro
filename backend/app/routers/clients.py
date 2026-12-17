@@ -69,6 +69,8 @@ def create_client(body: schemas.ClientCreate, request: Request,
 @router.get("/clients", response_model=list[schemas.ClientOut])
 def list_clients(q: str | None = Query(default=None, max_length=100),
                  include_inactive: bool = Query(default=False),
+                 limit: int = Query(default=50, ge=1, le=200),
+                 offset: int = Query(default=0, ge=0),
                  db: Session = Depends(get_db),
                  user: models.User = Depends(deps.require_permission(
                      Permission.client_read))):
@@ -85,6 +87,7 @@ def list_clients(q: str | None = Query(default=None, max_length=100),
             models.Client.document_number.ilike(like),
         ))
     stmt = stmt.order_by(models.Client.created_at.desc())
+    stmt = stmt.limit(limit).offset(offset)
     return [schemas.ClientOut.model_validate(c) for c in db.scalars(stmt)]
 
 

@@ -1,7 +1,7 @@
 """Gestión de usuarios por empresa (company_admin) y panel superadmin."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,15 +10,19 @@ from app.db import get_db
 from app.deps import audit, get_current_user, require_permission
 from app.rbac import Permission
 from app.security import hash_password
+from app.services import ledger
 
 router = APIRouter(prefix="/api", tags=["users"])
 
 
 @router.get("/users", response_model=list[schemas.UserOut])
 def list_users(db: Session = Depends(get_db),
+               limit: int = Query(default=50, ge=1, le=200),
+               offset: int = Query(default=0, ge=0),
                user: models.User = Depends(require_permission(Permission.user_manage))):
     cid = user.company_id
     stmt = select(models.User).where(models.User.company_id == cid)
+    stmt = stmt.limit(limit).offset(offset)
     return [schemas.UserOut.model_validate(u) for u in db.scalars(stmt)]
 
 
@@ -100,6 +104,8 @@ def create_company(body: schemas.CompanyCreate, request: Request,
     company = models.Company(name=body.name.strip(), rnc=body.rnc, currency=body.currency)
     db.add(company)
     db.flush()
+    # Fase 23: el plan contable se siembra aquí (no bajo demanda en GET).
+    ledger.ensure_chart(db, company.id)
     admin = models.User(company_id=company.id, email=email,
                         password_hash=hash_password(body.admin_password),
                         full_name=body.admin_full_name.strip(),

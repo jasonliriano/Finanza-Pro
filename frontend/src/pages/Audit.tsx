@@ -30,6 +30,7 @@ export default function AuditPage() {
   }, [filters])
 
   const qs = new URLSearchParams()
+  if (debounced.q) qs.set('q', debounced.q)
   if (debounced.entity) qs.set('entity', debounced.entity)
   if (debounced.action) qs.set('action', debounced.action)
   if (debounced.dateFrom) qs.set('date_from', debounced.dateFrom)

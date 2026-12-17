@@ -18,10 +18,15 @@ from app.services import ledger
 router = APIRouter(prefix="/api/accounting", tags=["accounting"])
 
 
-def _entry_to_out(entry: models.JournalEntry, db: Session) -> schemas.JournalEntryOut:
+def _entry_to_out(entry: models.JournalEntry, db: Session,
+                   accounts: dict[str, models.Account] | None = None
+                   ) -> schemas.JournalEntryOut:
+    """Convierte un asiento a su salida; ``accounts`` precargado evita N+1."""
     lines = []
     for ln in entry.lines:
-        acc = db.get(models.Account, ln.account_id)
+        acc = accounts.get(ln.account_id) if accounts else None
+        if acc is None:
+            acc = db.get(models.Account, ln.account_id)
         lines.append(schemas.JournalLineOut(
             account_code=acc.code, account_name=acc.name,
             account_type=acc.type, debit=str(ln.debit), credit=str(ln.credit),
@@ -37,10 +42,12 @@ def _entry_to_out(entry: models.JournalEntry, db: Session) -> schemas.JournalEnt
 def list_accounts(request: Request, db: Session = Depends(get_db),
                   user: models.User = Depends(deps.require_permission(
                       Permission.accounting_read))):
-    """Plan contable de la empresa (sembrado bajo demanda)."""
+    """Plan contable de la empresa.
+
+    Fase 23: el chart se siembra al crear la empresa (ya no bajo demanda
+    en GET); los GET contables quedan de solo lectura.
+    """
     cid = deps.ensure_company(user)
-    ledger.ensure_chart(db, cid)
-    db.commit()
     rows = db.scalars(select(models.Account).where(
         models.Account.company_id == cid,
         models.Account.is_active.is_(True)).order_by(models.Account.code)).all()
@@ -92,7 +99,11 @@ def list_entries(request: Request, db: Session = Depends(get_db),
                          models.JournalEntry.created_at.desc())
     stmt = stmt.limit(limit).offset(offset)
     entries = db.scalars(stmt).all()
-    return [_entry_to_out(e, db) for e in entries]
+    # Precarga de cuentas en un dict (evita N+1 de db.get por línea).
+    accounts = {a.id: a for a in db.scalars(
+        select(models.Account).where(
+            models.Account.company_id == user.company_id))}
+    return [_entry_to_out(e, db, accounts) for e in entries]
 
 
 @router.get("/entries/{entry_id}", response_model=schemas.JournalEntryOut)
@@ -136,10 +147,11 @@ def create_manual_entry(body: schemas.ManualEntryIn, request: Request,
 def trial_balance(request: Request, db: Session = Depends(get_db),
                   user: models.User = Depends(deps.require_permission(
                       Permission.accounting_read))):
-    """Sumas por cuenta: debe, haber y saldo neto."""
+    """Sumas por cuenta: debe, haber y saldo neto.
+
+    Fase 23: GET de solo lectura (el chart se siembra al crear la empresa).
+    """
     cid = deps.ensure_company(user)
-    ledger.ensure_chart(db, cid)
-    db.commit()
     rows = ledger.trial_balance(db, cid)
     return [schemas.TrialBalanceRowOut(
         code=r["code"], name=r["name"], type=r["type"],

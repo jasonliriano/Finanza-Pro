@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app import deps, models, schemas
@@ -44,6 +44,8 @@ def list_audit_logs(
     entity: str | None = Query(default=None),
     entity_id: str | None = Query(default=None),
     action: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=200,
+                          description="Búsqueda libre (acción/entidad/detalle)"),
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
@@ -70,6 +72,15 @@ def list_audit_logs(
         stmt = stmt.where(models.AuditLog.entity_id == entity_id)
     if action is not None:
         stmt = stmt.where(models.AuditLog.action == action)
+    if q and q.strip():
+        # Búsqueda libre case-insensitive sobre los campos de texto.
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(
+            models.AuditLog.action.ilike(like),
+            models.AuditLog.entity.ilike(like),
+            models.AuditLog.entity_id.ilike(like),
+            models.AuditLog.detail.ilike(like),
+        ))
     if date_from is not None:
         stmt = stmt.where(models.AuditLog.created_at >= _naive_start(date_from))
     if date_to is not None:

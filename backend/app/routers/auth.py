@@ -15,6 +15,7 @@ from app.deps import _assert_company_active, audit, get_current_user
 from app.security import (create_access_token, create_refresh_token,
                           generate_totp_secret, hash_password, refresh_token_hash,
                           totp_provisioning_uri, verify_password, verify_totp)
+from app.services import ledger
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -145,6 +146,8 @@ def register_company(body: schemas.CompanyCreate, request: Request,
                              currency=body.currency)
     db.add(company)
     db.flush()
+    # Fase 23: el plan contable se siembra aquí (no bajo demanda en GET).
+    ledger.ensure_chart(db, company.id)
     admin = models.User(
         company_id=company.id, email=email,
         password_hash=hash_password(body.admin_password),

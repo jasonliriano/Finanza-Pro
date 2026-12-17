@@ -12,6 +12,9 @@ interface FetchResult<T> {
  * GET con ciclo de vida: carga al montar y cuando cambia `path` o se llama
  * reload(). Descarta respuestas obsoletas (abort + guard de epoch).
  * Si `path` es null no petición alguna (rutas condicionales).
+ *
+ * Al cambiar `path` y al producirse un error se limpia `data`: nunca se
+ * muestra junto a un error un listado rancio de la petición anterior.
  */
 export function useFetch<T>(path: string | null): FetchResult<T> {
   const [data, setData] = useState<T | null>(null)
@@ -19,14 +22,20 @@ export function useFetch<T>(path: string | null): FetchResult<T> {
   const [loading, setLoading] = useState<boolean>(!!path)
   const [tick, setTick] = useState(0)
   const epoch = useRef(0)
+  const prevPath = useRef<string | null>(null)
 
   const reload = useCallback(() => setTick((t) => t + 1), [])
 
   useEffect(() => {
     const myEpoch = ++epoch.current
-    if (!path) {
+    // Cambio de endpoint (p. ej. otra pestaña o parámetros): descartar datos
+    // rancios de la consulta anterior de forma síncrona al render.
+    if (path !== prevPath.current) {
+      prevPath.current = path
       setData(null)
       setError(null)
+    }
+    if (!path) {
       setLoading(false)
       return
     }
@@ -40,6 +49,7 @@ export function useFetch<T>(path: string | null): FetchResult<T> {
       })
       .catch((e: unknown) => {
         if (epoch.current !== myEpoch || ac.signal.aborted) return
+        setData(null)
         setError(e instanceof ApiError ? e.message : String(e))
       })
       .finally(() => {

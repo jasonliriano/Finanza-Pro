@@ -179,8 +179,14 @@ def test_delete_active_collateral(client, company_a):
     r = client.delete(f"/api/collaterals/{col_id}", headers=h)
     assert r.status_code == 204
 
+    # Fase 23: borrado lógico — la garantía desaparece de las listas y
+    # deja de ser accesible, pero la fila se conserva (trazabilidad).
     r = client.get(f"/api/loans/{loan['id']}/collaterals", headers=h)
     assert r.json() == []
+    assert client.get(f"/api/collaterals/{col_id}",
+                      headers=h).status_code == 404
+    assert client.delete(f"/api/collaterals/{col_id}",
+                         headers=h).status_code == 404
 
 
 # --- RBAC y aislamiento ------------------------------------------------------

@@ -10,7 +10,7 @@ import { api, apiBlob } from '../api/client'
 import type { CollateralOut, LoanOut, LoanStatusOut, SettlementOut } from '../api/types'
 import { useAction, useFetch } from '../hooks'
 import { useAuth as useAuthCtx } from '../auth/AuthContext'
-import { fmtDate, fmtMoney, shortId } from '../format'
+import { fmtDate, fmtMoney, isValidMoneyInput, shortId } from '../format'
 import {
   Badge, Button, EmptyState, ErrorBox, Field, Input, Modal, Select,
   Table, Td,
@@ -233,6 +233,10 @@ function PaymentModal({ loanId, onClose, onDone }: {
 
   async function submit() {
     await action.run(async () => {
+      // Validación local del dinero: mismo patrón que el backend (evita 422).
+      if (!amount.trim() || !isValidMoneyInput(amount.trim())) {
+        throw new Error('Monto inválido: use un decimal positivo, p. ej. 1500.00')
+      }
       await api(`/api/loans/${loanId}/payments`, {
         method: 'POST',
         body: {
@@ -330,6 +334,10 @@ function CollateralModal({ loanId, onClose, onDone }: {
 
   async function submit() {
     await action.run(async () => {
+      // Valor estimado opcional, pero si se informa debe ser decimal válido.
+      if (estimatedValue.trim() && !isValidMoneyInput(estimatedValue.trim())) {
+        throw new Error('Valor estimado inválido: use un decimal, p. ej. 250000.00')
+      }
       await api(`/api/loans/${loanId}/collaterals`, {
         method: 'POST',
         body: {

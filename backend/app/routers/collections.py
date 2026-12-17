@@ -77,9 +77,13 @@ def list_delinquent(
     request: Request,
     db: Session = Depends(get_db),
     user: models.User = Depends(deps.require_permission(Permission.loan_read)),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ):
     """Préstamos en mora de la empresa, ordenados por días de mora."""
     rows = _delinquent_rows(db, user)
+    # El orden (más días de mora primero) se hace en Python; paginar tras ordenar.
+    rows = rows[offset:offset + limit]
     return [schemas.DelinquentLoanOut(**r) for r in rows]
 
 
@@ -105,6 +109,24 @@ def collections_summary(
         max_days_overdue=max_days,
         open_cases=open_count,
     )
+
+
+def _validate_assignee(db: Session, company_id: str,
+                       assigned_to: str | None) -> None:
+    """Fase 23: el cobrador asignado debe ser usuario activo de la empresa.
+
+    Levanta 422 si no existe, pertenece a otra empresa o está inactivo.
+    """
+    if assigned_to is None:
+        return
+    assignee = db.scalar(select(models.User).where(
+        models.User.id == assigned_to,
+        models.User.company_id == company_id,
+    ))
+    if assignee is None or not assignee.is_active:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Cobrador asignado inválido: debe ser un usuario activo de la empresa")
 
 
 def _get_case(db: Session, user: models.User, case_id: str) -> models.CollectionCase:
@@ -153,6 +175,7 @@ def create_case(body: schemas.CollectionCaseCreate, request: Request,
     if existing is not None:
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "El préstamo ya tiene un caso de cobranza abierto")
+    _validate_assignee(db, user.company_id, body.assigned_to)
     case = models.CollectionCase(
         company_id=user.company_id,
         loan_id=loan.id,
@@ -215,6 +238,7 @@ def update_case(case_id: str, body: schemas.CollectionCaseUpdate,
     """Actualiza asignación, prioridad, notas o estado del caso."""
     case = _get_case(db, user, case_id)
     if body.assigned_to is not None:
+        _validate_assignee(db, user.company_id, body.assigned_to)
         case.assigned_to = body.assigned_to
     if body.priority is not None:
         case.priority = body.priority

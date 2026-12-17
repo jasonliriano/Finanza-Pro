@@ -14,8 +14,9 @@ from sqlalchemy import select
 from app.config import settings
 from app.db import engine, SessionLocal
 from app.deps import client_ip
-from app.models import Base, User, UserRole
+from app.models import Base, Company, User, UserRole
 from app.security import hash_password
+from app.services import ledger
 
 # P0.3 (Fase 23): el rate limiter in-memory no puede crecer sin cota. Con
 # muchas IPs distintas (o X-Forwarded-For malformado) el dict de claves crecía
@@ -135,6 +136,7 @@ def create_app() -> FastAPI:
     def _startup() -> None:
         Base.metadata.create_all(engine)
         _seed_superadmin()
+        _backfill_charts()
 
     from app.routers import (accounting, applications, audit, auth, clients,
                              collections, collaterals, investments, loans,
@@ -227,6 +229,19 @@ def _seed_superadmin() -> None:
                         full_name="Superadmin", role=UserRole.superadmin,
                         company_id=None, is_active=True))
             db.commit()
+
+
+def _backfill_charts() -> None:
+    """Fase 23: el plan contable se siembra al crear la empresa (no en GET).
+
+    Este backfill respalda empresas preexistentes de despliegues anteriores
+    (p. ej. el NAS con datos de fases previas). Idempotente: ``ensure_chart``
+    sale temprano si la empresa ya tiene cuentas.
+    """
+    with SessionLocal() as db:
+        for cid in db.scalars(select(Company.id)):
+            ledger.ensure_chart(db, cid)
+        db.commit()
 
 
 app = create_app()
