@@ -19,6 +19,12 @@ RUN npm run build
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
+
+# Usuario no-root creado primero, para que los COPY posteriores puedan
+# usar --chown y el directorio de trabajo sea escribible por `finanza`
+# (necesario si se usa la SQLite por defecto: ./finanza.db en /app/backend).
+RUN useradd --create-home --shell /usr/sbin/nologin finanza
+
 WORKDIR /app/backend
 
 # Dependencias primero (capa cacheable). requirements-prod trae el driver
@@ -27,13 +33,16 @@ COPY backend/requirements.txt backend/requirements-prod.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-prod.txt
 
 # Código del backend en /app/backend/app (importable como paquete `app`).
-COPY backend/app ./app
+COPY --chown=finanza:finanza backend/app ./app
 
 # El SPA compilado en /app/frontend/dist: parents[2] de app/main.py es
 # /app, que es exactamente lo que autodetecta _resolve_static_dir().
-COPY --from=frontend /build/dist /app/frontend/dist
+COPY --chown=finanza:finanza --from=frontend /build/dist /app/frontend/dist
 
-RUN useradd --create-home --shell /usr/sbin/nologin finanza
+# WORKDIR/COPY anteriores dejan /app/backend como root:root; el usuario
+# `finanza` necesita escribir ahí (SQLite por defecto: ./finanza.db).
+RUN chown -R finanza:finanza /app
+
 USER finanza
 EXPOSE 8000
 

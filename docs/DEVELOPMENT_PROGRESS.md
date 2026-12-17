@@ -25,6 +25,7 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 | 17. Seguridad / Auditoría | ✅ Completada (guard ORM append-only, endpoint de auditoría con filtros/RBAC, headers de seguridad + HSTS en production, rate limiting 429 con headers, revocación por cambio de contraseña) |
 | 18. Pruebas integrales | ✅ Completada (9 journeys E2E cruzando módulos: ciclo de préstamo, solicitud pública, aislamiento multiempresa, matriz RBAC, guarda de admin, cobranza, balance contable, inversiones, consistencia de reportes) |
 | 19. Producción / despliegue | ✅ Completada (backend sirve el SPA compilado en mismo origen con fallback SPA; CORS configurable; docker-compose Postgres; `.env.example`; Dockerfile multi-stage; docs/DEPLOYMENT.md) |
+| 20. CI continuo | ✅ Completada (GitHub Actions: pytest en matriz Python 3.12/3.13/3.14, build del frontend con Node 22 + artefacto dist, construcción de imagen Docker + smoke test HTTP del contenedor; fix de permisos no-root en Dockerfile) |
 
 ## Decisiones de diseño
 
@@ -191,6 +192,11 @@ Registro vivo de decisiones técnicas y correcciones. Cada decisión de diseño 
 - **Configuración**: `.env.example` documenta todas las variables FP_ (secret_key, database_url, cors, bootstrap superadmin, static_dir). `docs/DEPLOYMENT.md` detalla las dos opciones de despliegue (compose y sin Docker) y las comprobaciones post-despliegue.
 - **Bug corregido**: `frontend/index.html` enlazaba el favicon a `/icons/any-192`, nombre inexistente en el router PWA (404). Corregido a `/icons/icon-192.png` y rebuild del dist.
 - **Tests**: `backend/tests/test_deployment_phase19.py` (6 tests): raíz y fallback SPA sirven index.html; 404 de API/archivos sigue siendo JSON; assets con hash se sirven con su content-type; CORS ausente por defecto; `FP_CORS_ORIGINS` habilita orígenes explícitos. **Suite completa: 213 passed / 0 failed** (207 anteriores + 6 despliegue).
+
+### CI continuo (Fase 20)
+- **`.github/workflows/ci.yml`** con tres jobs: `backend` (pytest 213 pruebas en matriz Python 3.12/3.13/3.14, con caché pip sobre `backend/requirements.txt`), `frontend` (Node 22, `npm ci` + `npm run build` que ejecuta `tsc -b && vite build`, artefacto `frontend-dist` subido 7 días) y `docker` (construye la imagen de producción y hace smoke test HTTP contra el contenedor real: `/api/health`, SPA en `/`, 404 JSON en `/api/*` desconocido y login del superadmin bootstrap). Se dispara en push a cualquier rama, PRs y `workflow_dispatch`; `concurrency` cancela ejecuciones obsoletas de la misma ref.
+- **Fix de permisos en `backend/Dockerfile`**: el usuario no-root `finanza` se crea ANTES de los COPY (con `--chown=finanza:finanza` en app y dist). Sin esto, un `docker run` sin `FP_DATABASE_URL` (SQLite por defecto → `/app/backend/finanza.db`) fallaba con PermissionError porque `/app/backend` era root:root.
+- **Sin badge en el README** todavía: el repo aún no tiene remote de GitHub configurado; añadir badge cuando exista.
 
 ## Correcciones realizadas
 1. `LineStatus` convertido a `Enum` puro en `types.py` (estados por identidad).

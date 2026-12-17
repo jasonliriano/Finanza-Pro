@@ -61,7 +61,9 @@ cd backend && python3 -m pytest tests/ -q -p no:warnings
 ```
 
 213 pruebas: motor financiero (43), aislamiento multiempresa, E2E journeys
-cruzados (Fase 18) y despliegue (Fase 19).
+cruzados (Fase 18) y despliegue (Fase 19). CI en GitHub Actions
+(`.github/workflows/ci.yml`): pytest en matriz Python 3.12/3.13/3.14,
+build del frontend con Node 22 y smoke test de la imagen Docker.
 
 ## Producción
 
